@@ -13,6 +13,20 @@
   };
   const text = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
   const big = (u) => (u ? u.replace(/=w\d+-h\d+[^&]*/, '=w544-h544-l90-rj').replace(/\/(sd|hq|mq|default)default\.jpg/, '/hqdefault.jpg') : '');
+  // a picture YouTube Music has not drawn yet (off screen) is still in the element's own data
+  function dataThumb(n) {
+    const d = n && (n.data || (n.__data && n.__data.data) || (n.polymerController && n.polymerController.data));
+    if (!d) return '';
+    let found = ''; const seen = new Set();
+    (function walk(o, depth) {
+      if (found || !o || typeof o !== 'object' || depth > 8 || seen.has(o)) return;
+      seen.add(o);
+      if (Array.isArray(o.thumbnails) && o.thumbnails.length && o.thumbnails[o.thumbnails.length - 1].url) { found = o.thumbnails[o.thumbnails.length - 1].url; return; }
+      for (const k in o) walk(o[k], depth + 1);
+    })(d, 0);
+    return found.startsWith('//') ? 'https:' + found : found;
+  }
+  const pic = (n, img, v) => img && img.src && !img.src.startsWith('data:') ? big(img.src) : (dataThumb(n) ? big(dataThumb(n)) : (v ? `https://i.ytimg.com/vi/${v}/hqdefault.jpg` : ''));
   const vid = (a) => { try { return new URL(a.href, location.origin).searchParams.get('v'); } catch (e) { return null; } };
   const app = () => $('ytmusic-app');
   const nav = (endpoint) => { const a = app(); if (a) a.dispatchEvent(new CustomEvent('yt-navigate', { bubbles: true, composed: true, detail: { endpoint } })); };
@@ -37,7 +51,7 @@
     return {
       src: 'yt', kind, videoId: v, title,
       artist, durText: dur,
-      art: img && img.src && !img.src.startsWith('data:') ? big(img.src) : (v ? `https://i.ytimg.com/vi/${v}/hqdefault.jpg` : ''),
+      art: pic(n, img, v),
       browse: !v && link ? link.getAttribute('href') : null,
       artistHref: artistLink(n),
     };
@@ -54,7 +68,7 @@
     return {
       src: 'yt', kind: v ? 'song' : /channel\//.test(href) ? 'artist' : 'playlist', videoId: v, browse: v ? null : href,
       artistHref: artistLink(n), title: text(n.querySelector('.title')), artist: text(n.querySelector('.subtitle, .details .subtitle')).replace(/^\s*(композиция|песня|трек|song|track|видео|video|клип|сингл|single|ep|альбом|album|плейлист|playlist)\s*[•·]\s*/i, ''),
-      art: img && img.src && !img.src.startsWith('data:') ? big(img.src) : (v ? `https://i.ytimg.com/vi/${v}/hqdefault.jpg` : ''),
+      art: pic(n, img, v),
       round: !!n.querySelector('.image-wrapper[aria-label], ytmusic-thumbnail-renderer[thumbnail-crop="MUSIC_THUMBNAIL_CROP_CIRCLE"]') || /channel\//.test(href),
     };
   }

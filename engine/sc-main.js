@@ -2,7 +2,7 @@
 // (search results, your likes, your profile) to the YouPlay content script. Nothing is requested on its own.
 (function () {
   if (window.__ypScCap) return; window.__ypScCap = true;
-  const WANT = /api-v2\.soundcloud\.com\/(search|me(\?|$|\/)|users\/\d+\/(track_)?likes|me\/(track_)?likes|me\/library)/;
+  const WANT = /api-(?:v2|mobi)\.soundcloud\.com\/(search|me(\?|$|\/)|users\/\d+\/(track_)?likes|me\/(track_)?likes|me\/library)/;
   const hand = (url, text) => {
     if (!WANT.test(url)) return;
     try { window.postMessage({ ypScCap: { url, json: JSON.parse(text) } }, location.origin); } catch {}

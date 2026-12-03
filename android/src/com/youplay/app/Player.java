@@ -118,11 +118,12 @@ final class Player implements Engine.Listener {
             else return;
         }
         playing = s.optBoolean("playing"); time = s.optDouble("time", 0); double d = s.optDouble("dur", 0); if (d > 0) dur = d;
-        if (cur.art.isEmpty()) cur.art = s.optString("art", "");
-        if (cur.title.isEmpty()) cur.title = s.optString("title", "");
+        boolean filled = false;
+        if (cur.art.isEmpty() && !s.optString("art", "").isEmpty()) { cur.art = s.optString("art", ""); filled = true; }
+        if (cur.title.isEmpty() && !s.optString("title", "").isEmpty()) { cur.title = s.optString("title", ""); if (cur.artist.isEmpty()) cur.artist = s.optString("artist", ""); filled = true; }
         boolean likeChanged = cur.liked != s.optBoolean("liked") || cur.disliked != s.optBoolean("disliked");
         cur.liked = s.optBoolean("liked"); cur.disliked = s.optBoolean("disliked");
-        if (likeChanged && view != null) view.onTrack(); else changed();
+        if ((likeChanged || filled) && view != null) view.onTrack(); else changed();
     }
     void adoptRadio(JSONObject s) {
         Track t = new Track(); t.src = "yt"; t.videoId = s.optString("videoId"); t.title = s.optString("title"); t.artist = s.optString("artist"); t.art = s.optString("art");

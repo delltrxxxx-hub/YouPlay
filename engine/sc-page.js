@@ -30,10 +30,22 @@
   let done = false;
   const finish = (obj) => { if (done) return; done = true; send(obj); };
 
+  // the phone version of the site (m.soundcloud.com) builds the results into the page itself
+  function pageTracks() {
+    const nd = window.__NEXT_DATA__, st = nd && nd.props && nd.props.pageProps && nd.props.pageProps.initialStoreState;
+    if (!st || !st.entities || !st.entities.tracks) return [];
+    const users = st.entities.users || {};
+    return Object.values(st.entities.tracks).map((e) => {
+      const d = Object.assign({}, e && e.data);
+      if (typeof d.user === 'string') { const u = users[d.user]; d.user = u && u.data ? u.data : { username: '' }; }
+      return track(d);
+    }).filter(Boolean);
+  }
   async function doSearch() {
-    for (let i = 0; i < 40 && !caps.some((c) => /\/search/.test(c.url)); i++) { cookies(); await wait(250); }
+    for (let i = 0; i < 40 && !caps.some((c) => /\/search/.test(c.url)) && !pageTracks().length; i++) { cookies(); await wait(250); }
     const items = []; const seen = new Set();
     for (const c of caps) if (/\/search/.test(c.url)) for (const x of (c.json.collection || [])) { const t = track(x); if (t && !seen.has(t.url)) { seen.add(t.url); items.push(t); } }
+    for (const t of pageTracks()) if (!seen.has(t.url)) { seen.add(t.url); items.push(t); }
     finish({ items: items.filter((t) => !t.blocked).slice(0, 30) });
   }
 
