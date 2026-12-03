@@ -59,6 +59,53 @@ namespace YouPlay
             catch { }
         }
         public bool Online = System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable();
+        // ═════════ links: youplay://… and pasted YouTube Music / SoundCloud links ═════════
+        void ListenForLinks()
+        {
+            var th = new System.Threading.Thread(() =>
+            {
+                while (true)
+                {
+                    try
+                    {
+                        using (var srv = new System.IO.Pipes.NamedPipeServerStream(Program.PipeName, System.IO.Pipes.PipeDirection.In))
+                        {
+                            srv.WaitForConnection();
+                            var ms = new MemoryStream(); srv.CopyTo(ms);
+                            var link = System.Text.Encoding.UTF8.GetString(ms.ToArray());
+                            Dispatcher.BeginInvoke((Action)(() => { if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal; Activate(); OpenLink(link); }));
+                        }
+                    }
+                    catch { System.Threading.Thread.Sleep(500); }
+                }
+            }) { IsBackground = true };
+            th.Start();
+        }
+        static Track TrackFromLink(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return null;
+            s = s.Trim();
+            var m = System.Text.RegularExpressions.Regex.Match(s, @"^youplay://(yt|sc)/(.+)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (m.Success)
+            {
+                var v = Uri.UnescapeDataString(m.Groups[2].Value.TrimEnd('/'));
+                return m.Groups[1].Value.ToLowerInvariant() == "yt" ? new Track { Src = "yt", VideoId = v } : new Track { Src = "sc", Url = v };
+            }
+            m = System.Text.RegularExpressions.Regex.Match(s, @"(?:music\.youtube\.com|youtube\.com|m\.youtube\.com)/watch\?[^\s]*?v=([\w-]{6,})|youtu\.be/([\w-]{6,})");
+            if (m.Success) return new Track { Src = "yt", VideoId = m.Groups[1].Success && m.Groups[1].Value.Length > 0 ? m.Groups[1].Value : m.Groups[2].Value };
+            m = System.Text.RegularExpressions.Regex.Match(s, @"https?://(?:www\.|m\.|on\.)?soundcloud\.com/[^\s?#]+");
+            if (m.Success) return new Track { Src = "sc", Url = m.Value.Replace("://m.", "://").Replace("://www.", "://") };
+            return null;
+        }
+        bool OpenLink(string s)
+        {
+            var t = TrackFromLink(s);
+            if (t == null) return false;
+            Toast("Открываю трек по ссылке…");
+            P.PlayList(new List<Track> { t }, 0, "По ссылке");
+            OpenNP();
+            return true;
+        }
         void WatchNetwork()
         {
             System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged += (s, e) => Dispatcher.BeginInvoke((Action)(() =>
@@ -73,6 +120,8 @@ namespace YouPlay
         async Task Start()
         {
             WatchNetwork();
+            ListenForLinks();
+            if (Program.StartLink != null) { var l = Program.StartLink; Dispatcher.BeginInvoke((Action)(async () => { await Task.Delay(1500); OpenLink(l); })); }
             try { await E.Init(); }
             catch (Exception ex) { MessageBox.Show(this, "Не удалось запустить WebView2: " + ex.Message + "\n\nУстановите «Microsoft Edge WebView2 Runtime» с сайта Microsoft.", "YouPlay"); Close(); return; }
             E.Adblock = Store.Bool("adblock", true);
@@ -123,7 +172,7 @@ namespace YouPlay
             searchBox = new TextBox { Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = Ui.Br(Ui.TEXT), CaretBrush = Ui.Br(Ui.TEXT), FontSize = 14.5, VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0), FontFamily = Ui.Font };
             var hint = Ui.Text("Треки, исполнители, SoundCloud…", 14.5, Ui.FAINT); hint.IsHitTestVisible = false; hint.VerticalAlignment = VerticalAlignment.Center; hint.Margin = new Thickness(2, 0, 0, 0);
             searchBox.TextChanged += (s, e) => hint.Visibility = searchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            searchBox.KeyDown += (s, e) => { if (e.Key == Key.Enter && searchBox.Text.Trim().Length > 0) { DoSearch(searchBox.Text.Trim()); Keyboard.ClearFocus(); FocusManager.SetFocusedElement(this, this); } if (e.Key == Key.Escape) { Keyboard.ClearFocus(); } };
+            searchBox.KeyDown += (s, e) => { if (e.Key == Key.Enter && searchBox.Text.Trim().Length > 0 && OpenLink(searchBox.Text)) { searchBox.Text = ""; Keyboard.ClearFocus(); return; } if (e.Key == Key.Enter && searchBox.Text.Trim().Length > 0) { DoSearch(searchBox.Text.Trim()); Keyboard.ClearFocus(); FocusManager.SetFocusedElement(this, this); } if (e.Key == Key.Escape) { Keyboard.ClearFocus(); } };
             var sh = new Grid(); sh.Children.Add(hint); sh.Children.Add(searchBox); Grid.SetColumn(sh, 1); sg.Children.Add(sh);
             sbox.Child = sg;
             sb.Children.Add(sbox); main.Children.Add(sb);
@@ -719,6 +768,11 @@ namespace YouPlay
             body.Children.Add(Toggle("autoNP", true, "Открывать плеер на весь экран при запуске трека", "Обложка, текст по словам и очередь"));
             body.Children.Add(Toggle("adblock", true, "Блокировка рекламы", "Реклама в YouTube Music не показывается и не звучит"));
             body.Children.Add(SetTitle("Бета"));
+            var lays = new StackPanel { Orientation = Orientation.Horizontal };
+            lays.Children.Add(Ui.Chip("Обычный", Store.Get("npLayout", "center") != "split", () => { Store.Set("npLayout", "center"); RebuildAll(); Toast("Дизайн плеера: обычный"); }));
+            lays.Children.Add(Ui.Chip("Две колонки (бета)", Store.Get("npLayout", "center") == "split", () => { Store.Set("npLayout", "split"); RebuildAll(); Toast("Дизайн плеера: две колонки — откройте «Сейчас играет»"); }));
+            body.Children.Add(AccRowEl("expand", Ui.Accent, "Дизайн плеера", Ui.Text("«Две колонки»: слева обложка, название, кнопки и «Далее», справа большой текст песни", 13, Ui.MUTED), null, null));
+            body.Children.Add(new Border { Padding = new Thickness(16, 0, 0, 10), Child = lays });
             body.Children.Add(Toggle("clipBg", false, "Клип на фоне (бета)", "В «Сейчас играет» вместо фона играет клип без звука, если он есть у трека. Если клипа нет — остаётся фон в цвет обложки"));
             body.Children.Add(SetTitle("Моя музыка"));
             body.Children.Add(AccRow("music", Ui.LOCAL, "Папка с музыкой", Engine.MusicFolder(), "Выбрать", PickFolder));

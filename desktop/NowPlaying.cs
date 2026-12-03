@@ -154,6 +154,38 @@ namespace YouPlay
             npMid = new Grid(); frame.Child = npMid;
             Grid.SetRow(frame, 3); col.Children.Add(frame);
             npFrame = frame; npLyRow = col.RowDefinitions[3];
+            npNext = new StackPanel();
+            if (Store.Get("npLayout", "center") == "split")
+            {
+                col.Children.Clear(); g.Children.Remove(col);
+                var split = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+                split.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.8, GridUnitType.Star), MaxWidth = 470 });
+                split.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40) });
+                split.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.4, GridUnitType.Star) });
+                var leftCol = new Grid();
+                leftCol.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star), MinHeight = 160 });
+                leftCol.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                leftCol.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                leftCol.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                artBox.Margin = new Thickness(0);
+                leftCol.Children.Add(artBox);
+                sk.Width = double.NaN; sk.HorizontalAlignment = HorizontalAlignment.Stretch;
+                info.HorizontalAlignment = HorizontalAlignment.Stretch; info.Margin = new Thickness(0);
+                var titleCard = new Border { Child = info, Margin = new Thickness(0, 16, 0, 0), Padding = new Thickness(16, 12, 16, 10), CornerRadius = Ui.CR(16), Background = Ui.Br(Ui.A(Colors.Black, 0x30)), BorderBrush = Ui.Br(Ui.A(Colors.White, 0x1C)), BorderThickness = new Thickness(1) };
+                Grid.SetRow(titleCard, 1); leftCol.Children.Add(titleCard);
+                ctl.Margin = new Thickness(0, 12, 0, 0);
+                foreach (FrameworkElement c2 in ctl.Children) c2.Margin = new Thickness(6, 0, 6, 0);
+                leftCol.Children.Add(ctl);
+                var next = new StackPanel();
+                var nh = Ui.Text("ДАЛЕЕ", 11, Ui.FAINT, true); nh.Margin = new Thickness(4, 0, 0, 8); next.Children.Add(nh);
+                next.Children.Add(npNext);
+                var nextCard = new Border { Child = next, Margin = new Thickness(0, 14, 0, 0), Padding = new Thickness(10, 10, 10, 6), CornerRadius = Ui.CR(16), Background = Ui.Br(Ui.A(Colors.Black, 0x30)), BorderBrush = Ui.Br(Ui.A(Colors.White, 0x1C)), BorderThickness = new Thickness(1) };
+                Grid.SetRow(nextCard, 3); leftCol.Children.Add(nextCard);
+                split.Children.Add(leftCol);
+                frame.Margin = new Thickness(0); frame.MaxWidth = double.PositiveInfinity; frame.Padding = new Thickness(28, 18, 28, 10);
+                Grid.SetRow(frame, 0); Grid.SetColumn(frame, 2); split.Children.Add(frame);
+                Grid.SetRow(split, 1); g.Children.Add(split);
+            }
             lyBox = new Grid { ClipToBounds = true, Margin = new Thickness(0, 0, 0, 34) };
             lyBox.SizeChanged += (s, e) => { lyLast = -2; lyManual = DateTime.MinValue; };
             lyPanel = new StackPanel { RenderTransform = lyShift, VerticalAlignment = VerticalAlignment.Top };
@@ -175,7 +207,26 @@ namespace YouPlay
             return L;
         }
         bool lyWords = Store.Bool("lyWords", true);
-        TextBlock lyOffText; DateTime lyManual = DateTime.MinValue; Border npFollowHost, npFrame, npClean; RowDefinition npLyRow;
+        TextBlock lyOffText; DateTime lyManual = DateTime.MinValue; Border npFollowHost, npFrame, npClean; RowDefinition npLyRow; StackPanel npNext;
+        /// <summary>The next three tracks of the queue (beta player layout).</summary>
+        void PaintUpNext()
+        {
+            if (npNext == null) return;
+            npNext.Children.Clear();
+            int shown = 0;
+            for (int k = P.I + 1; k < P.List.Count && shown < 3; k++, shown++)
+            {
+                var t = P.List[k]; int idx = k;
+                var g2 = new Grid { Height = 46 };
+                g2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g2.ColumnDefinitions.Add(new ColumnDefinition());
+                var cv = Ui.Cover(t.Art, 36, 36, 7); cv.VerticalAlignment = VerticalAlignment.Center; g2.Children.Add(cv);
+                var m = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 4, 0) };
+                m.Children.Add(Ui.Text(t.Title, 13, Ui.TEXT, true)); var a2 = Ui.Text(t.Artist, 11.5, Ui.MUTED); a2.Margin = new Thickness(0, 2, 0, 0); m.Children.Add(a2);
+                Grid.SetColumn(m, 1); g2.Children.Add(m);
+                npNext.Children.Add(Ui.Click(new Border { Child = g2, Padding = new Thickness(6, 0, 6, 0), CornerRadius = Ui.CR(10), Background = Ui.Br(Colors.Transparent) }, () => P.PlayAt(idx), Ui.A(Colors.White, 0x12)));
+            }
+            if (shown == 0) { var e = Ui.Text(P.Radio || Store.Bool("autoRadio", true) ? "Дальше — похожие треки" : "Очередь закончится на этом треке", 12.5, Ui.MUTED); e.Margin = new Thickness(6, 4, 0, 8); npNext.Children.Add(e); }
+        }
         /// <summary>Clean view: no lyrics frame, just the cover, the title and the controls.</summary>
         void SetClean(bool on)
         {
@@ -393,6 +444,7 @@ window.stopClip=function(){if(pl&&pl.stopVideo)pl.stopVideo();};
                 Ui.Load(barArt, t.Art, 64, "music"); Ui.Load(npArt, t.Art, 900, "music");
                 SetBackdrop(t.Art);
             }
+            if (t.Key == lastKey && lyTitle.Length == 0 && t.Title.Length > 0) LoadLyrics(t);   // opened from a link: the title came later
             if (t.Key != lastKey)
             {
                 lastKey = t.Key;
@@ -400,6 +452,7 @@ window.stopClip=function(){if(pl&&pl.stopVideo)pl.stopVideo();};
                 LoadLyrics(t);
                 UnflipCover(); StopClip(); clipFor = null; if (npOpen) Dispatcher.BeginInvoke((Action)(async () => { await Task.Delay(2500); CheckClip(); }));
                 if (npOpen && npPane == "queue") PaintQueue();
+                PaintUpNext();
             }
             PaintNP();
         }
@@ -420,8 +473,10 @@ window.stopClip=function(){if(pl&&pl.stopVideo)pl.stopVideo();};
         static readonly Regex TEMPO = new Regex("(slowed|sped|speed up|nightcore|daycore)", RegexOptions.IgnoreCase);
         static string Clean(string t) { t = Regex.Replace(t, @"\s*[(\[][^)\]]*(slowed|sped|reverb|nightcore|official|video|audio|lyric|mv|remaster|hd|hq|клип)[^)\]]*[)\]]", "", RegexOptions.IgnoreCase); return Regex.Replace(t, @"\s*-\s*(official|lyric).*$", "", RegexOptions.IgnoreCase).Trim(); }
         void LyMsg(string s) { lyPanel.Children.Clear(); ly.Clear(); lyShift.BeginAnimation(TranslateTransform.YProperty, null); lyShift.Y = 120; var t = Ui.Wrap(s, 18, Ui.MUTED, true); t.TextAlignment = TextAlignment.Center; t.Margin = new Thickness(0, 0, 0, 0); lyPanel.Children.Add(t); }
+        string lyTitle = "";
         async void LoadLyrics(Track it)
         {
+            lyTitle = it.Title;
             int my = ++lyReq; lyLast = -2; lyDur = 0; lySrc.Text = ""; PaintOffset();
             LyMsg("Ищу текст…");
             if (it.Title.Length == 0) { LyMsg("Текст не найден"); return; }

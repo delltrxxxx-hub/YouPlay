@@ -98,11 +98,12 @@ namespace YouPlay
             }
             Playing = J.B(s, "playing"); Time = J.D(s, "time"); var d = J.D(s, "dur"); if (d > 0) Dur = d;
             if (Cur.Art.Length == 0) Cur.Art = J.S(s, "art");
-            if (Cur.Title.Length == 0) Cur.Title = J.S(s, "title");
+            bool filled = false;
+            if (Cur.Title.Length == 0 && J.S(s, "title").Length > 0) { Cur.Title = J.S(s, "title"); if (Cur.Artist.Length == 0) Cur.Artist = Track.CleanArtist(J.S(s, "artist")); filled = true; }
             if (Cur.ArtistHref == null && J.S(s, "artistHref").Length > 0) Cur.ArtistHref = J.S(s, "artistHref");
             bool likeChanged = Cur.Liked != J.B(s, "liked") || Cur.Disliked != J.B(s, "disliked");
             Cur.Liked = J.B(s, "liked"); Cur.Disliked = J.B(s, "disliked");
-            if (likeChanged && TrackChanged != null) TrackChanged(); else Changed();
+            if ((likeChanged || filled) && TrackChanged != null) TrackChanged(); else Changed();
         }
         void Adopt(Dictionary<string, object> s)
         {
@@ -117,7 +118,7 @@ namespace YouPlay
             if (e == "play") { Playing = true; Changed(); }
             else if (e == "pause") { Playing = false; Changed(); }
             else if (e == "progress") { Time = J.D(ev, "pos"); var d = J.D(ev, "dur"); if (d > 0) Dur = d; scTick = DateTime.Now; if (!Playing && Cur.Src == "sc") { Playing = true; Changed(); } }
-            else if (e == "sound") { var d = J.D(ev, "dur"); if (d > 0) Dur = d; var a = J.S(ev, "art"); if (Cur.Art.Length == 0 && a.Length > 0) { Cur.Art = a.Replace("-large.", "-t500x500."); if (TrackChanged != null) TrackChanged(); } }
+            else if (e == "sound") { var d = J.D(ev, "dur"); if (d > 0) Dur = d; var a = J.S(ev, "art"); bool fill = false; if (Cur.Art.Length == 0 && a.Length > 0) { Cur.Art = a.Replace("-large.", "-t500x500."); fill = true; } if (Cur.Title.Length == 0 && J.S(ev, "title").Length > 0) { Cur.Title = J.S(ev, "title"); Cur.Artist = J.S(ev, "artist"); fill = true; } if (fill && TrackChanged != null) TrackChanged(); }
             else if (e == "finish") Next(true);
             else if (e == "error") System.Threading.Tasks.Task.Delay(500).ContinueWith(_ => System.Windows.Application.Current.Dispatcher.BeginInvoke((Action)(() => Next(true))));
         }

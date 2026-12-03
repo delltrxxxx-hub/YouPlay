@@ -96,6 +96,11 @@ Section "Install"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   nsExec::Exec '"$SYSDIR\ie4uinit.exe" -show'
 
+  ; youplay:// links open in YouPlay
+  WriteRegStr HKCU "Software\Classes\youplay" "" "URL:YouPlay"
+  WriteRegStr HKCU "Software\Classes\youplay" "URL Protocol" ""
+  WriteRegStr HKCU "Software\Classes\youplay\DefaultIcon" "" "$INSTDIR\YouPlay.exe,0"
+  WriteRegStr HKCU "Software\Classes\youplay\shell\open\command" "" '"$INSTDIR\YouPlay.exe" "%1"'
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${APP}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "${APP}"
@@ -123,5 +128,6 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\YouPlay.lnk"
   RMDir /r "$INSTDIR"
   DeleteRegKey HKCU "${UNINST_KEY}"
+  DeleteRegKey HKCU "Software\Classes\youplay"
   ; the sign-in profile in %LOCALAPPDATA%\YouPlay is kept so a reinstall stays signed in
 SectionEnd

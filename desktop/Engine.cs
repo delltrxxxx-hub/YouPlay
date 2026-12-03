@@ -214,7 +214,7 @@ a.addEventListener('timeupdate',function(){send({src:'local',ev:'progress',pos:a
 addEventListener('message',function(e){if(e.origin!==O)return;var m;try{m=typeof e.data==='string'?JSON.parse(e.data):e.data;}catch(x){return;}if(!m)return;
 if(m.method==='ready'){ready=true;['play','pause','finish','playProgress','error'].forEach(function(ev){f.contentWindow.postMessage(JSON.stringify({method:'addEventListener',value:ev}),O);});post('setVolume',Math.round(vol*100));post('play');post('getCurrentSound');}
 else if(m.method==='playProgress'&&m.value)send({src:'sc',ev:'progress',pos:m.value.currentPosition/1000});
-else if(m.method==='getCurrentSound'&&m.value)send({src:'sc',ev:'sound',dur:(m.value.duration||0)/1000,art:m.value.artwork_url||''});
+else if(m.method==='getCurrentSound'&&m.value)send({src:'sc',ev:'sound',dur:(m.value.duration||0)/1000,art:m.value.artwork_url||'',title:m.value.title||'',artist:(m.value.user&&m.value.user.username)||''});
 else if(m.method)send({src:'sc',ev:m.method});});
 </script></body></html>";
 

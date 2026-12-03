@@ -45,14 +45,21 @@ namespace YouPlay
             }
             catch { }
         }
+        public static string StartLink;
+        public static string PipeName { get { return "YouPlay.Open." + Data.GetHashCode().ToString("x"); } }
         [STAThread]
         static void Main(string[] args)
         {
+            StartLink = args.FirstOrDefault(a => a.StartsWith("youplay:", StringComparison.OrdinalIgnoreCase));
             bool first;
             using (var mutex = new Mutex(true, "YouPlay.SingleInstance." + Data.GetHashCode().ToString("x"), out first))
             {
                 if (!first)
                 {
+                    if (StartLink != null)
+                    {
+                        try { using (var c = new System.IO.Pipes.NamedPipeClientStream(".", PipeName, System.IO.Pipes.PipeDirection.Out)) { c.Connect(3000); var b = Encoding.UTF8.GetBytes(StartLink); c.Write(b, 0, b.Length); } } catch { }
+                    }
                     foreach (var p in Process.GetProcessesByName("YouPlay"))
                         if (p.Id != Process.GetCurrentProcess().Id && p.MainWindowHandle != IntPtr.Zero) { ShowWindow(p.MainWindowHandle, 9); SetForegroundWindow(p.MainWindowHandle); }
                     return;

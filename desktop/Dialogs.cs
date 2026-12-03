@@ -300,7 +300,8 @@ namespace YouPlay
         {
             var link = LinkOf(t);
             if (link == null) { Toast("Файлом с компьютера поделиться ссылкой нельзя"); return; }
-            var text = t.Title + (t.Artist.Length > 0 ? " — " + t.Artist : "") + "\n" + link;
+            var yp = t.Src == "yt" ? "youplay://yt/" + t.VideoId : "youplay://sc/" + Uri.EscapeDataString(link);
+            var text = "🎵 " + t.Title + (t.Artist.Length > 0 ? " — " + t.Artist : "") + "\nОткрыть в YouPlay: " + yp + "\n(или вставьте эту ссылку в поиск YouPlay)\n" + link;
             for (int i = 0; i < 5; i++) { try { Clipboard.SetText(text); Toast("Ссылка скопирована — вставьте её в Telegram или куда угодно"); return; } catch { System.Threading.Thread.Sleep(60); } }
             Toast("Не удалось скопировать ссылку");
         }
