@@ -62,7 +62,7 @@ namespace YouPlay
             if (Repeat == 2 && auto) { Seek(0); Resume(); return; }
             if (I + 1 < List.Count) PlayAt(I + 1);
             else if (Repeat == 1 && List.Count > 0) PlayAt(0);
-            else if (Cur != null && Cur.Src == "yt") { E.Control("expectEnd", "value", false); E.Control("next"); Radio = true; }
+            else if (Cur != null && Cur.Src == "yt" && Store.Bool("autoRadio", true)) { E.Control("expectEnd", "value", false); E.Control("next"); Radio = true; }
             else Pause();
         }
         public void Prev() { if (Time > 3) Seek(0); else if (I > 0) PlayAt(I - 1); else Seek(0); }

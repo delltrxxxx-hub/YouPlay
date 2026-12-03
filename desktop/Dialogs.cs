@@ -63,6 +63,7 @@ namespace YouPlay
             sp.Children.Add(MenuItem("play", "Играть сейчас", () => { CloseDialog(); PlayList(new List<Track> { t }, 0, t.Title); }));
             sp.Children.Add(MenuItem("queue", "Играть следующим", () => { CloseDialog(); P.AddNext(t); Toast("Будет играть следующим: " + t.Title); }));
             sp.Children.Add(MenuItem("plus", "Добавить в плейлист…", () => AddToPlaylist(t)));
+            if (t.Src != "local") sp.Children.Add(MenuItem("share", "Поделиться — скопировать ссылку", () => { CloseDialog(); Share(t); }));
             if (t.Src == "yt") sp.Children.Add(MenuItem("user", "Перейти к исполнителю", () => { CloseDialog(); CloseNP(); OpenArtistFor(t); }));
             sp.Children.Add(MenuItem("lyrics", "О треке", () => TrackInfo(t)));
             if (pl != null) sp.Children.Add(MenuItem("close", "Убрать из «" + J.S(pl, "name") + "»", () => { CloseDialog(); RemoveFrom(pl, t); }));
@@ -285,6 +286,23 @@ namespace YouPlay
             var reset = Ui.Pill("Сбросить", false, () => setAll(EqBuiltIn["Ровно"], "Ровно")); reset.HorizontalAlignment = HorizontalAlignment.Right; foot.Children.Add(reset);
             sp.Children.Add(foot);
             OpenDialog(sp, 640);
+        }
+
+        // ═════════ share ═════════
+        static string LinkOf(Track t)
+        {
+            if (t == null) return null;
+            if (t.Src == "yt" && !string.IsNullOrEmpty(t.VideoId)) return "https://music.youtube.com/watch?v=" + t.VideoId;
+            if (t.Src == "sc" && !string.IsNullOrEmpty(t.Url)) return t.Url.Split('?')[0];
+            return null;
+        }
+        void Share(Track t)
+        {
+            var link = LinkOf(t);
+            if (link == null) { Toast("Файлом с компьютера поделиться ссылкой нельзя"); return; }
+            var text = t.Title + (t.Artist.Length > 0 ? " — " + t.Artist : "") + "\n" + link;
+            for (int i = 0; i < 5; i++) { try { Clipboard.SetText(text); Toast("Ссылка скопирована — вставьте её в Telegram или куда угодно"); return; } catch { System.Threading.Thread.Sleep(60); } }
+            Toast("Не удалось скопировать ссылку");
         }
 
         // ═════════ toast ═════════

@@ -703,6 +703,18 @@ namespace YouPlay
             body.Children.Add(acc);
             body.Children.Add(SetTitle("Звук"));
             body.Children.Add(AccRow("volume", Ui.Accent, "Эквалайзер", Store.Bool("eqOn", false) ? "Включён · " + Store.Get("eqPreset", "Свой") : "Выключен", "Настроить", OpenEqualizer));
+            body.Children.Add(SetTitle("Плеер"));
+            var sizes = new StackPanel { Orientation = Orientation.Horizontal };
+            foreach (var sz0 in new[] { new object[] { "Маленький", 21.0 }, new object[] { "Средний", 27.0 }, new object[] { "Крупный", 34.0 } })
+            {
+                var sz = sz0; double v = (double)sz[1];
+                sizes.Children.Add(Ui.Chip((string)sz[0], Math.Abs(Store.Num("lySize", 27) - v) < 0.1, () => { Store.Set("lySize", v); ShowTab("settings"); if (P.Cur != null) LoadLyrics(P.Cur); Toast("Размер текста: " + sz[0]); }));
+            }
+            body.Children.Add(AccRowEl("lyrics", Ui.Accent, "Размер текста песни", Ui.Text("Как крупно показывать строки в «Сейчас играет»", 13, Ui.MUTED), null, null));
+            var szWrap = new Border { Padding = new Thickness(16, 0, 0, 10), Child = sizes }; body.Children.Add(szWrap);
+            body.Children.Add(ToggleAct("lyWords", true, "Подсветка по словам", "Слова заливаются цветом в такт песне; выключите — подсвечивается вся строка сразу", on => lyWords = on));
+            body.Children.Add(ToggleAct("npClean", false, "Скрыть текст в плеере", "Только обложка, название и кнопки — то же, что кнопка справа вверху в плеере", on => { if (npFrame != null) SetClean(on); }));
+            body.Children.Add(Toggle("autoRadio", true, "Продолжать похожими треками", "Когда очередь закончилась, YouTube Music включает похожие треки; выключите — плеер остановится"));
             body.Children.Add(SetTitle("Воспроизведение"));
             body.Children.Add(Toggle("autoNP", true, "Открывать плеер на весь экран при запуске трека", "Обложка, текст по словам и очередь"));
             body.Children.Add(Toggle("adblock", true, "Блокировка рекламы", "Реклама в YouTube Music не показывается и не звучит"));
@@ -743,6 +755,12 @@ namespace YouPlay
             Grid.SetColumn(t, 1); g.Children.Add(t);
             if (btn != null) { var b = Ui.Pill(btn, btn != "Выйти" && btn != "Сменить" && btn != "Очистить", onClick); b.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(b, 2); g.Children.Add(b); }
             return new Border { Child = g, Padding = new Thickness(16, 12, 12, 12), CornerRadius = Ui.CR(16), Background = Ui.Br(Ui.SURF), Margin = new Thickness(0, 0, 0, 8) };
+        }
+        FrameworkElement ToggleAct(string key, bool def, string title, string sub, Action<bool> after)
+        {
+            var row = (Border)Toggle(key, def, title, sub);
+            row.MouseLeftButtonUp += (s, e) => after(Store.Bool(key, def));
+            return row;
         }
         FrameworkElement Toggle(string key, bool def, string title, string sub)
         {

@@ -96,6 +96,7 @@ namespace YouPlay
             var down = Ui.IconButton("down", 42, 24, Ui.TEXT, Colors.Transparent, CloseNP, "Свернуть (Esc)"); down.HorizontalAlignment = HorizontalAlignment.Left; top.Children.Add(down);
             npSrc = Ui.Text("", 12, Ui.MUTED, true); npSrc.HorizontalAlignment = HorizontalAlignment.Center; npSrc.VerticalAlignment = VerticalAlignment.Center; top.Children.Add(npSrc);
             var tools = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            tools.Children.Add(Ui.IconButton("share", 40, 20, Ui.TEXT, Colors.Transparent, () => { if (P.Cur != null) Share(P.Cur); }, "Поделиться — скопировать ссылку"));
             tools.Children.Add(Ui.IconButton("plus", 40, 20, Ui.TEXT, Colors.Transparent, () => { if (P.Cur != null) AddToPlaylist(P.Cur); }, "В плейлист"));
             npShuffle = Ui.IconButton("shuffle", 40, 20, Ui.TEXT, Colors.Transparent, ToggleShuffle, "Перемешать"); tools.Children.Add(npShuffle);
             npRepeat = Ui.IconButton("repeat", 40, 20, Ui.TEXT, Colors.Transparent, CycleRepeat, "Повтор"); tools.Children.Add(npRepeat);
@@ -173,6 +174,7 @@ namespace YouPlay
             L.RenderTransform = new TranslateTransform();
             return L;
         }
+        bool lyWords = Store.Bool("lyWords", true);
         TextBlock lyOffText; DateTime lyManual = DateTime.MinValue; Border npFollowHost, npFrame, npClean; RowDefinition npLyRow;
         /// <summary>Clean view: no lyrics frame, just the cover, the title and the controls.</summary>
         void SetClean(bool on)
@@ -509,7 +511,7 @@ window.stopClip=function(){if(pl&&pl.stopVideo)pl.stopVideo();};
                     double span = Math.Max(0.6, (end - l.T) * 0.85), total = words.Sum(w => w.Length + 1.5);
                     double at = l.T;
                     for (int k = 0; k < words.Length; k++) { double d = span * (words[k].Length + 1.5) / Math.Max(1, total); l.Ws[k] = at; l.We[k] = at + d; at += d; }
-                    var tb = new TextBlock { FontSize = 27, FontWeight = FontWeights.Bold, FontFamily = Ui.Display, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Margin = new Thickness(10, 0, 10, 14), Foreground = Ui.Br(Ui.A(Ui.TEXT, 0x55)), Cursor = Cursors.Hand, RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new ScaleTransform(1, 1) };
+                    var tb = new TextBlock { FontSize = Store.Num("lySize", 27), FontWeight = FontWeights.Bold, FontFamily = Ui.Display, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Margin = new Thickness(10, 0, 10, 14), Foreground = Ui.Br(Ui.A(Ui.TEXT, 0x55)), Cursor = Cursors.Hand, RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new ScaleTransform(1, 1) };
                     l.Runs = new List<Run>();
                     if (words.Length == 0) tb.Inlines.Add(new Run("♪"));
                     for (int k = 0; k < words.Length; k++) { var r = new Run(words[k]); l.Runs.Add(r); tb.Inlines.Add(r); if (k < words.Length - 1) tb.Inlines.Add(new Run(" ")); }
@@ -577,7 +579,7 @@ window.stopClip=function(){if(pl&&pl.stopVideo)pl.stopVideo();};
             var line = ly[i]; double tw = t + 0.12;
             for (int k = 0; k < line.Runs.Count && k < line.Ws.Length; k++)
             {
-                double prog = tw >= line.We[k] ? 1 : tw <= line.Ws[k] ? 0 : (tw - line.Ws[k]) / (line.We[k] - line.Ws[k]);
+                double prog = !lyWords ? 1 : tw >= line.We[k] ? 1 : tw <= line.Ws[k] ? 0 : (tw - line.Ws[k]) / (line.We[k] - line.Ws[k]);
                 var run = line.Runs[k];
                 var cur = run.Tag is double ? (double)run.Tag : -1;
                 double q = Math.Round(prog * 40) / 40; if (q == cur) continue;
