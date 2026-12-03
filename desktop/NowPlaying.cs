@@ -80,6 +80,8 @@ namespace YouPlay
         // ═════════ Now Playing ═════════
         Grid npLayer, npMid; bool npOpen; Border npArt, npPlay, npLike, npDislike, npShuffle, npRepeat, tabLy, tabQ; TextBlock npTitle, npArtist, npSrc, npCur, npDur, lySrc; Border npBadgeHost;
         System.Windows.Controls.Image npBg; SeekBar npSeek; ScrollViewer qScroll; StackPanel qList; Grid lyBox; StackPanel lyPanel; TranslateTransform lyShift = new TranslateTransform(); string npPane = "lyrics";
+        // the blocks of the screen; ApplyNPLayout() puts them where the settings say
+        Grid npContent, npArtBox, npSeekRow; StackPanel npHead, npWho, npCtl, upList, clipBar; Border upFrame; ScrollViewer upScroll; TextBlock upHead, clipOffText; bool npSplit, npHero;
         Grid BuildNowPlaying()
         {
             var L = new Grid { Visibility = Visibility.Collapsed, Background = Ui.Br(Color.FromRgb(Ui.BG.R, Ui.BG.G, Ui.BG.B)), ClipToBounds = true };
@@ -89,70 +91,72 @@ namespace YouPlay
             clipHost = new Grid { Opacity = 0, IsHitTestVisible = false }; L.Children.Add(clipHost);
             L.Children.Add(new Border { IsHitTestVisible = false, Background = new LinearGradientBrush(new GradientStopCollection { new GradientStop(Ui.A(Ui.BG, 0x30), 0), new GradientStop(Ui.A(Ui.BG, 0x78), 0.55), new GradientStop(Ui.A(Ui.BG, 0xC8), 1) }, 90) });
             L.Children.Add(new Border { IsHitTestVisible = false, Background = new LinearGradientBrush(new GradientStopCollection { new GradientStop(Ui.A(Ui.BG, 0xB0), 0), new GradientStop(Ui.A(Ui.BG, 0x40), 0.45), new GradientStop(Ui.A(Ui.BG, 0x10), 1) }, 0) });
-            // one centred column, as drawn: cover · title · controls · lyrics
             var g = new Grid { Margin = new Thickness(32, 14, 32, 18) };
             g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); g.RowDefinitions.Add(new RowDefinition());
             var top = new Grid();
-            var down = Ui.IconButton("down", 42, 24, Ui.TEXT, Colors.Transparent, CloseNP, "Свернуть (Esc)"); down.HorizontalAlignment = HorizontalAlignment.Left; top.Children.Add(down);
+            var topLeft = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+            topLeft.Children.Add(Ui.IconButton("down", 42, 24, Ui.TEXT, Colors.Transparent, CloseNP, "Свернуть (Esc)"));
+            // clip timing: shown while a clip plays behind the screen
+            clipBar = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), Visibility = Visibility.Collapsed, ToolTip = "Если клип отстаёт или спешит — подвиньте его. Запоминается для каждого трека" };
+            var cl = Ui.Text("Клип", 12, Ui.MUTED, true); cl.VerticalAlignment = VerticalAlignment.Center; clipBar.Children.Add(cl);
+            clipOffText = Ui.Text("синхр.", 12, Ui.TEXT, true);
+            clipBar.Children.Add(SmallChip("−0,5 с", () => NudgeClip(-0.5))); clipBar.Children.Add(SmallChipEl(clipOffText, () => NudgeClip(0))); clipBar.Children.Add(SmallChip("+0,5 с", () => NudgeClip(0.5)));
+            topLeft.Children.Add(clipBar);
+            top.Children.Add(topLeft);
             npSrc = Ui.Text("", 12, Ui.MUTED, true); npSrc.HorizontalAlignment = HorizontalAlignment.Center; npSrc.VerticalAlignment = VerticalAlignment.Center; top.Children.Add(npSrc);
             var tools = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            tools.Children.Add(Ui.IconButton("share", 40, 20, Ui.TEXT, Colors.Transparent, () => { if (P.Cur != null) ShareTrack(P.Cur); }, "Поделиться треком"));
             tools.Children.Add(Ui.IconButton("plus", 40, 20, Ui.TEXT, Colors.Transparent, () => { if (P.Cur != null) AddToPlaylist(P.Cur); }, "В плейлист"));
             npShuffle = Ui.IconButton("shuffle", 40, 20, Ui.TEXT, Colors.Transparent, ToggleShuffle, "Перемешать"); tools.Children.Add(npShuffle);
             npRepeat = Ui.IconButton("repeat", 40, 20, Ui.TEXT, Colors.Transparent, CycleRepeat, "Повтор"); tools.Children.Add(npRepeat);
             tabLy = Ui.Pill(null, false, () => { if (Store.Bool("npClean", false)) SetClean(false); SetPane("lyrics"); }, "lyrics"); tabLy.ToolTip = "Текст"; tabLy.Margin = new Thickness(8, 0, 0, 0); tools.Children.Add(tabLy);
-            tabQ = Ui.Pill(null, false, () => { if (Store.Bool("npClean", false)) SetClean(false); SetPane("queue"); }, "queue"); tabQ.ToolTip = "Очередь"; tabQ.Margin = new Thickness(6, 0, 6, 0); tools.Children.Add(tabQ);
-            npClean = Ui.Pill(null, false, () => SetClean(!Store.Bool("npClean", false)), "expand"); npClean.ToolTip = "Скрыть текст — только обложка и управление"; npClean.Margin = new Thickness(0, 0, 6, 0); tools.Children.Add(npClean);
+            tabQ = Ui.Pill(null, false, () => { if (Store.Bool("npClean", false)) SetClean(false); SetPane("queue"); }, "queue"); tabQ.ToolTip = "Очередь"; tabQ.Margin = new Thickness(6, 0, 0, 0); tools.Children.Add(tabQ);
+            npClean = Ui.Pill(null, false, () => SetClean(!Store.Bool("npClean", false)), "expand"); npClean.ToolTip = "Скрыть текст — только обложка и управление"; npClean.Margin = new Thickness(6, 0, 6, 0); tools.Children.Add(npClean);
+            tools.Children.Add(Ui.IconButton("layout", 40, 20, Ui.TEXT, Colors.Transparent, LayoutMenu, "Расположение: обложка, текст, очередь"));
             tools.Children.Add(Ui.IconButton("dots", 40, 22, Ui.TEXT, Colors.Transparent, () => { if (P.Cur != null) TrackMenu(P.Cur, null); }, "Ещё"));
             top.Children.Add(tools);
             g.Children.Add(top);
 
-            var col = new Grid { Margin = new Thickness(0, 4, 0, 0) };
-            col.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1.05, GridUnitType.Star) });
-            col.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            col.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            col.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star), MinHeight = 150 });
-            Grid.SetRow(col, 1); g.Children.Add(col);
+            npContent = new Grid { Margin = new Thickness(0, 6, 0, 0) };
+            npContent.SizeChanged += (s, e) => SizeHero();
+            Grid.SetRow(npContent, 1); g.Children.Add(npContent);
             // cover (click: it flips and tells about the track)
             npArt = new Border { CornerRadius = Ui.CR(18), Background = Ui.Br(Ui.S2), Effect = new DropShadowEffect { BlurRadius = 50, ShadowDepth = 14, Opacity = 0.5 } };
-            var artBox = new Grid { Margin = new Thickness(0, 4, 0, 0) };
+            npArtBox = new Grid { Margin = new Thickness(0, 4, 0, 0) };
             flipBox = new Grid { RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new ScaleTransform(1, 1), Cursor = Cursors.Hand, ToolTip = "Нажмите — обложка перевернётся: исполнители, альбом, год", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             npBack = new Border { CornerRadius = Ui.CR(18), Background = Ui.Br(Ui.A(Ui.SURF, 0xF0)), BorderBrush = Ui.Br(Ui.A(Colors.White, 0x18)), BorderThickness = new Thickness(1), Visibility = Visibility.Collapsed, Padding = new Thickness(20, 16, 20, 16) };
             flipBox.Children.Add(npArt); flipBox.Children.Add(npBack);
-            artBox.Children.Add(flipBox);
+            npArtBox.Children.Add(flipBox);
             flipBox.MouseLeftButtonUp += (s, e) => { if (P.Cur != null) FlipCover(); };
-            artBox.SizeChanged += (s, e) => { double side = Math.Max(110, Math.Min(460, Math.Min(e.NewSize.Width, e.NewSize.Height))); npArt.Width = side; npArt.Height = side; npBack.Width = Math.Max(side, 300); npBack.Height = side; };
-            col.Children.Add(artBox);
-            // title, artist with subscribe, seek bar
-            var info = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 18, 0, 0), MaxWidth = 720 };
-            npTitle = Ui.Text("", 26, Ui.TEXT, true, true); npTitle.FontWeight = FontWeights.Bold; npTitle.HorizontalAlignment = HorizontalAlignment.Center; npTitle.TextAlignment = TextAlignment.Center;
-            info.Children.Add(npTitle);
-            var who = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) };
-            npBadgeHost = new Border { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }; who.Children.Add(npBadgeHost);
+            npArtBox.SizeChanged += (s, e) => { double side = Math.Max(110, Math.Min(460, Math.Min(e.NewSize.Width, e.NewSize.Height))); npArt.Width = side; npArt.Height = side; npBack.Width = npHero ? side : Math.Max(side, 300); npBack.Height = side; };
+            // title, artist with subscribe
+            npHead = new StackPanel { MaxWidth = 720, VerticalAlignment = VerticalAlignment.Center };
+            npTitle = Ui.Text("", 26, Ui.TEXT, true, true); npTitle.FontWeight = FontWeights.Bold; npTitle.TextWrapping = TextWrapping.Wrap; npTitle.TextTrimming = TextTrimming.CharacterEllipsis; npTitle.MaxHeight = 84;
+            npHead.Children.Add(npTitle);
+            npWho = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+            npBadgeHost = new Border { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }; npWho.Children.Add(npBadgeHost);
             npArtist = Ui.Text("", 15, Ui.MUTED); npArtist.VerticalAlignment = VerticalAlignment.Center; npArtist.Cursor = Cursors.Hand; npArtist.ToolTip = "Открыть страницу исполнителя"; npArtist.MaxWidth = 420;
             npArtist.MouseLeftButtonUp += (s, e) => { if (P.Cur != null) { CloseNP(); OpenArtistFor(P.Cur); } };
             npArtist.MouseEnter += (s, e) => npArtist.TextDecorations = TextDecorations.Underline; npArtist.MouseLeave += (s, e) => npArtist.TextDecorations = null;
-            who.Children.Add(npArtist);
-            npFollowHost = new Border { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) }; who.Children.Add(npFollowHost);
-            info.Children.Add(who);
-            var sk = new Grid { Width = 560, Margin = new Thickness(0, 14, 0, 0) };
-            sk.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(46) }); sk.ColumnDefinitions.Add(new ColumnDefinition()); sk.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(46) });
-            npCur = Ui.Text("0:00", 12, Ui.MUTED); npCur.VerticalAlignment = VerticalAlignment.Center; sk.Children.Add(npCur);
-            npSeek = new SeekBar(5, Ui.A(Colors.White, 0x38), Ui.TEXT); npSeek.Seeked += v => { if (P.Dur > 0) P.Seek(v * P.Dur); lyLast = -2; }; Grid.SetColumn(npSeek, 1); sk.Children.Add(npSeek);
-            npDur = Ui.Text("0:00", 12, Ui.MUTED); npDur.VerticalAlignment = VerticalAlignment.Center; npDur.HorizontalAlignment = HorizontalAlignment.Right; Grid.SetColumn(npDur, 2); sk.Children.Add(npDur);
-            info.Children.Add(sk);
-            Grid.SetRow(info, 1); col.Children.Add(info);
+            npWho.Children.Add(npArtist);
+            npFollowHost = new Border { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) }; npWho.Children.Add(npFollowHost);
+            npHead.Children.Add(npWho);
+            // seek bar
+            npSeekRow = new Grid();
+            npSeekRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(46) }); npSeekRow.ColumnDefinitions.Add(new ColumnDefinition()); npSeekRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(46) });
+            npCur = Ui.Text("0:00", 12, Ui.MUTED); npCur.VerticalAlignment = VerticalAlignment.Center; npSeekRow.Children.Add(npCur);
+            npSeek = new SeekBar(5, Ui.A(Colors.White, 0x38), Ui.TEXT); npSeek.Seeked += v => { if (P.Dur > 0) P.Seek(v * P.Dur); lyLast = -2; }; Grid.SetColumn(npSeek, 1); npSeekRow.Children.Add(npSeek);
+            npDur = Ui.Text("0:00", 12, Ui.MUTED); npDur.VerticalAlignment = VerticalAlignment.Center; npDur.HorizontalAlignment = HorizontalAlignment.Right; Grid.SetColumn(npDur, 2); npSeekRow.Children.Add(npDur);
             // 💔  ←  ⏸  →  ♡
-            var ctl = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 0) };
+            npCtl = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 0) };
             npDislike = Ui.IconButton("broken", 50, 25, Ui.TEXT, Colors.Transparent, () => Dislike(P.Cur), "Не нравится — больше не предлагать");
             npPlay = Ui.IconButton("play", 72, 32, Ui.OnFill, Ui.Fill, () => P.Toggle(), "Пауза / играть (пробел)");
             npLike = Ui.IconButton("heartLine", 50, 25, Ui.TEXT, Colors.Transparent, Like, "Нравится");
-            foreach (var b in new[] { npDislike, Ui.IconButton("prev", 56, 30, Ui.TEXT, Colors.Transparent, () => P.Prev(), "Назад"), npPlay, Ui.IconButton("next", 56, 30, Ui.TEXT, Colors.Transparent, () => P.Next(false), "Дальше"), npLike }) { b.Margin = new Thickness(12, 0, 12, 0); b.VerticalAlignment = VerticalAlignment.Center; ctl.Children.Add(b); }
-            Grid.SetRow(ctl, 2); col.Children.Add(ctl);
+            foreach (var b in new[] { npDislike, Ui.IconButton("prev", 56, 30, Ui.TEXT, Colors.Transparent, () => P.Prev(), "Назад"), npPlay, Ui.IconButton("next", 56, 30, Ui.TEXT, Colors.Transparent, () => P.Next(false), "Дальше"), npLike }) { b.Margin = new Thickness(12, 0, 12, 0); b.VerticalAlignment = VerticalAlignment.Center; npCtl.Children.Add(b); }
             // lyrics in a frame (or the queue)
-            var frame = new Border { Margin = new Thickness(0, 16, 0, 0), MaxWidth = 980, CornerRadius = Ui.CR(22), Background = Ui.Br(Ui.A(Colors.Black, 0x30)), BorderBrush = Ui.Br(Ui.A(Colors.White, 0x1C)), BorderThickness = new Thickness(1), Padding = new Thickness(20, 10, 20, 8) };
+            var frame = new Border { CornerRadius = Ui.CR(22), Background = Ui.Br(Ui.A(Colors.Black, 0x30)), BorderBrush = Ui.Br(Ui.A(Colors.White, 0x1C)), BorderThickness = new Thickness(1), Padding = new Thickness(20, 10, 20, 8) };
             npMid = new Grid(); frame.Child = npMid;
-            Grid.SetRow(frame, 3); col.Children.Add(frame);
-            npFrame = frame; npLyRow = col.RowDefinitions[3];
+            npFrame = frame;
             lyBox = new Grid { ClipToBounds = true, Margin = new Thickness(0, 0, 0, 34) };
             lyBox.SizeChanged += (s, e) => { lyLast = -2; lyManual = DateTime.MinValue; };
             lyPanel = new StackPanel { RenderTransform = lyShift, VerticalAlignment = VerticalAlignment.Top };
@@ -169,19 +173,174 @@ namespace YouPlay
             npMid.Children.Add(lyFoot);
             qList = new StackPanel(); qScroll = Ui.Scroll(qList); qScroll.Visibility = Visibility.Collapsed;
             npMid.Children.Add(qScroll);
+            // "up next": the following tracks under the cover
+            var ug = new Grid();
+            ug.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); ug.RowDefinitions.Add(new RowDefinition());
+            upHead = Ui.Text("Далее", 16, Ui.TEXT, true, true); upHead.FontWeight = FontWeights.Bold; upHead.Margin = new Thickness(8, 2, 0, 8); ug.Children.Add(upHead);
+            upList = new StackPanel(); upScroll = Ui.Scroll(upList); Grid.SetRow(upScroll, 1); ug.Children.Add(upScroll);
+            upFrame = new Border { Margin = new Thickness(0, 18, 0, 0), CornerRadius = Ui.CR(22), Background = Ui.Br(Ui.A(Colors.Black, 0x30)), BorderBrush = Ui.Br(Ui.A(Colors.White, 0x1C)), BorderThickness = new Thickness(1), Padding = new Thickness(10, 10, 10, 8), Child = ug };
             L.Children.Add(g);
             L.RenderTransform = new TranslateTransform();
+            ApplyNPLayout();
             return L;
         }
-        TextBlock lyOffText; DateTime lyManual = DateTime.MinValue; Border npFollowHost, npFrame, npClean; RowDefinition npLyRow;
+        TextBlock lyOffText; DateTime lyManual = DateTime.MinValue; Border npFollowHost, npFrame, npClean;
         /// <summary>Clean view: no lyrics frame, just the cover, the title and the controls.</summary>
         void SetClean(bool on)
         {
             Store.Set("npClean", on);
-            npFrame.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
-            npLyRow.MinHeight = on ? 0 : 150; npLyRow.Height = on ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
             PaintTab(npClean, on);
             npClean.ToolTip = on ? "Показать текст" : "Скрыть текст — только обложка и управление";
+            ApplyNPLayout();
+        }
+
+        // ── layout of Now Playing (Settings → «Сейчас играет», or the layout button on the screen) ──
+        //   npLayout: "split" (player on one side, lyrics on the other) | "column" (everything in one centred column)
+        //   npLySide: "right" | "left"   npUnder: "queue" | "none" (what sits under the cover)   npLyW: share of the width for the lyrics
+        static void Place(Grid g, UIElement el, int row, int col) { Grid.SetRow(el, row); Grid.SetColumn(el, col); g.Children.Add(el); }
+        void ApplyNPLayout()
+        {
+            if (npContent == null) return;
+            bool clean = Store.Bool("npClean", false);
+            npSplit = !clean && Store.Get("npLayout", "split") == "split";
+            bool lyLeft = Store.Get("npLySide", "right") == "left";
+            npHero = npSplit && Store.Get("npUnder", "queue") == "queue";
+            double w = Math.Max(0.3, Math.Min(0.7, Store.Num("npLyW", 0.5)));
+            foreach (var el in new FrameworkElement[] { npArtBox, npHead, npSeekRow, npCtl, npFrame, upFrame }) { var p = el.Parent as Panel; if (p != null) p.Children.Remove(el); }
+            npContent.Children.Clear(); npContent.RowDefinitions.Clear(); npContent.ColumnDefinitions.Clear();
+
+            var ha = npHero ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+            npHead.HorizontalAlignment = ha; npWho.HorizontalAlignment = ha; npTitle.HorizontalAlignment = ha;
+            npTitle.TextAlignment = npHero ? TextAlignment.Left : TextAlignment.Center;
+            npTitle.FontSize = npSplit ? 30 : 26;
+            npHead.Margin = new Thickness(npHero ? 24 : 0, npHero ? 0 : 18, 0, 0);
+            npSeekRow.Width = npSplit ? double.NaN : 560;
+            npSeekRow.HorizontalAlignment = npSplit ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
+            npSeekRow.Margin = new Thickness(0, npHero ? 20 : 14, 0, 0);
+            foreach (FrameworkElement b in npCtl.Children) b.Margin = new Thickness(npSplit ? 8 : 12, 0, npSplit ? 8 : 12, 0);
+            npArtBox.Width = double.NaN; npArtBox.Height = double.NaN;
+            npFrame.MaxWidth = npSplit ? double.PositiveInfinity : 980;
+            npFrame.Margin = new Thickness(0, npSplit ? 4 : 16, 0, 0);
+            // with the queue under the cover the right frame is only for the lyrics
+            tabLy.Visibility = npHero ? Visibility.Collapsed : Visibility.Visible; tabQ.Visibility = tabLy.Visibility;
+            if (npHero && npPane != "lyrics") SetPane("lyrics");
+
+            if (!npSplit)
+            {
+                npContent.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1.05, GridUnitType.Star) });
+                for (int k = 0; k < 3; k++) npContent.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                npContent.RowDefinitions.Add(new RowDefinition { Height = clean ? new GridLength(0) : new GridLength(1, GridUnitType.Star), MinHeight = clean ? 0 : 150 });
+                Place(npContent, npArtBox, 0, 0); Place(npContent, npHead, 1, 0); Place(npContent, npSeekRow, 2, 0); Place(npContent, npCtl, 3, 0);
+                if (!clean) Place(npContent, npFrame, 4, 0);
+            }
+            else
+            {
+                var pc = new ColumnDefinition { Width = new GridLength(1 - w, GridUnitType.Star), MinWidth = 390 };
+                var lc = new ColumnDefinition { Width = new GridLength(w, GridUnitType.Star), MinWidth = 300 };
+                npContent.ColumnDefinitions.Add(lyLeft ? lc : pc); npContent.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40) }); npContent.ColumnDefinitions.Add(lyLeft ? pc : lc);
+                var side = new Grid();
+                Place(npContent, side, 0, lyLeft ? 2 : 0);
+                if (npHero)
+                {
+                    // cover and title on top, seek and buttons, then the next tracks
+                    for (int k = 0; k < 3; k++) side.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                    side.RowDefinitions.Add(new RowDefinition());
+                    var hero = new Grid();
+                    hero.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); hero.ColumnDefinitions.Add(new ColumnDefinition());
+                    Place(hero, npArtBox, 0, 0); Place(hero, npHead, 0, 1);
+                    Place(side, hero, 0, 0); Place(side, npSeekRow, 1, 0); Place(side, npCtl, 2, 0); Place(side, upFrame, 3, 0);
+                }
+                else
+                {
+                    // the player alone: a big cover over the title and the buttons
+                    side.RowDefinitions.Add(new RowDefinition());
+                    for (int k = 0; k < 3; k++) side.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                    side.Margin = new Thickness(0, 0, 0, 24);
+                    Place(side, npArtBox, 0, 0); Place(side, npHead, 1, 0); Place(side, npSeekRow, 2, 0); Place(side, npCtl, 3, 0);
+                }
+                Place(npContent, npFrame, 0, lyLeft ? 0 : 2);
+            }
+            SizeHero(); AlignLyrics();
+            if (npHero) PaintUpNext();
+            lyLast = -2;
+        }
+        /// <summary>Cover size next to the title: follows the width of the player side and the window height.</summary>
+        void SizeHero()
+        {
+            if (!npHero || npContent == null || npContent.ActualWidth <= 0) return;
+            double w = Math.Max(0.3, Math.Min(0.7, Store.Num("npLyW", 0.5)));
+            double sideW = Math.Max(390, (npContent.ActualWidth - 40) * (1 - w));
+            double s = Math.Max(130, Math.Min(300, Math.Min(sideW * 0.42, npContent.ActualHeight * 0.36)));
+            npArtBox.Width = s; npArtBox.Height = s;
+        }
+        /// <summary>Lyrics are centred in one column and left-aligned next to the player.</summary>
+        void AlignLyrics()
+        {
+            var ta = npSplit ? TextAlignment.Left : TextAlignment.Center;
+            foreach (var c in lyPanel.Children) { var tb = c as TextBlock; if (tb == null || "msg".Equals(tb.Tag)) continue; tb.TextAlignment = ta; tb.RenderTransformOrigin = new Point(npSplit ? 0 : 0.5, 0.5); }
+        }
+        /// <summary>The next tracks of the queue, under the cover.</summary>
+        void PaintUpNext()
+        {
+            if (upList == null || upFrame.Parent == null) return;
+            upList.Children.Clear();
+            int from = P.I + 1, n = 0;
+            for (int i = from; i < P.List.Count && n < 60; i++, n++) upList.Children.Add(UpRow(P.List[i], i));
+            int left = Math.Max(0, P.List.Count - from);
+            upHead.Text = left > 0 ? "Далее · " + left : "Далее";
+            if (n == 0) upList.Children.Add(Note(P.Cur != null && P.Cur.Src == "yt" ? "Очередь закончилась — дальше включатся похожие треки" : "Очередь закончилась"));
+            upScroll.ScrollToTop();
+        }
+        FrameworkElement UpRow(Track t, int k)
+        {
+            var g = new Grid { Height = 54 };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var cv = Ui.Cover(t.Art, 42, 42, 8); cv.VerticalAlignment = VerticalAlignment.Center; g.Children.Add(cv);
+            var m = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 10, 0) };
+            m.Children.Add(Ui.Text(t.Title, 14, Ui.TEXT, true));
+            var sub = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 0) };
+            sub.Children.Add(Ui.Badge(t.Src, t.Kind)); var ar = Ui.Text(t.Artist, 12.5, Ui.MUTED); ar.Margin = new Thickness(7, 0, 0, 0); ar.VerticalAlignment = VerticalAlignment.Center; sub.Children.Add(ar);
+            m.Children.Add(sub);
+            Grid.SetColumn(m, 1); g.Children.Add(m);
+            var d = Ui.Text(t.Duration > 0 ? Ui.Fmt(t.Duration) : t.DurText, 12, Ui.FAINT); d.VerticalAlignment = VerticalAlignment.Center; d.Margin = new Thickness(0, 0, 6, 0); Grid.SetColumn(d, 2); g.Children.Add(d);
+            var row = new Border { Child = g, CornerRadius = Ui.CR(10), Padding = new Thickness(6, 0, 6, 0), Background = Ui.Br(Colors.Transparent), ToolTip = "Играть сейчас · правая кнопка — меню" };
+            Ui.Click(row, () => P.PlayAt(k), Ui.A(Colors.White, 0x12));
+            row.MouseRightButtonUp += (s, e) => TrackMenu(t, null);
+            return row;
+        }
+        /// <summary>Quick layout picker on the Now Playing screen (the same choices as in Settings).</summary>
+        void LayoutMenu()
+        {
+            var sp = new StackPanel();
+            sp.Children.Add(DialogTitle("Расположение"));
+            sp.Children.Add(LayoutChoices(() => { ApplyNPLayout(); LayoutMenu(); }));
+            OpenDialog(sp, 520);
+        }
+        /// <summary>Choice rows for the layout; after a change: apply (and repaint whoever shows them).</summary>
+        FrameworkElement LayoutChoices(Action changed)
+        {
+            var sp = new StackPanel();
+            Action<string, string> set = (k, v) => { Store.Set(k, v); if (k != "npClean" && Store.Bool("npClean", false)) Store.Set("npClean", false); changed(); };
+            sp.Children.Add(Choice("Вид", Store.Get("npLayout", "split"), new[] { "split", "Две колонки", "column", "Одна колонка" }, v => set("npLayout", v)));
+            bool split = Store.Get("npLayout", "split") == "split";
+            if (split)
+            {
+                sp.Children.Add(Choice("Текст песни", Store.Get("npLySide", "right"), new[] { "right", "Справа", "left", "Слева" }, v => set("npLySide", v)));
+                sp.Children.Add(Choice("Под обложкой", Store.Get("npUnder", "queue"), new[] { "queue", "Следующие треки", "none", "Ничего — большая обложка" }, v => set("npUnder", v)));
+                var cur = Store.Num("npLyW", 0.5);
+                string curS = cur < 0.45 ? "0.4" : cur > 0.55 ? "0.6" : "0.5";
+                sp.Children.Add(Choice("Ширина текста", curS, new[] { "0.4", "Узкий", "0.5", "Половина экрана", "0.6", "Широкий" }, v => { Store.Set("npLyW", double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)); if (Store.Bool("npClean", false)) Store.Set("npClean", false); changed(); }));
+            }
+            return sp;
+        }
+        FrameworkElement Choice(string title, string cur, string[] opts, Action<string> pick)
+        {
+            var sp = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
+            var t = Ui.Text(title, 13, Ui.MUTED, true); t.Margin = new Thickness(2, 0, 0, 8); sp.Children.Add(t);
+            var wp = new WrapPanel();
+            for (int i = 0; i + 1 < opts.Length; i += 2) { var v = opts[i]; var c = Ui.Chip(opts[i + 1], v == cur, () => { if (v != cur) pick(v); }); c.Margin = new Thickness(0, 0, 8, 8); wp.Children.Add(c); }
+            sp.Children.Add(wp);
+            return sp;
         }
         static string Norm(string s) { return Regex.Replace((s ?? "").ToLowerInvariant(), @"[^\p{L}\p{N}]", ""); }
         Grid flipBox; Border npBack; bool flipped, flipping; string backFor;
@@ -230,7 +389,7 @@ namespace YouPlay
 
         // ── the music video behind Now Playing (only on this screen, muted, follows the song) ──
         string lastClipId, lastClipFor;
-        Grid clipHost; Microsoft.Web.WebView2.Wpf.WebView2CompositionControl clipView; string clipFor, clipId; bool clipReady, clipPlaying; DateTime clipSync;
+        Grid clipHost; Microsoft.Web.WebView2.Wpf.WebView2CompositionControl clipView; string clipFor, clipId; bool clipReady, clipPlaying;
         async void CheckClip()
         {
             var t = P.Cur;
@@ -256,7 +415,7 @@ namespace YouPlay
             await EnsureClipView();
             if (clipView == null || clipView.CoreWebView2 == null) return;
             clipId = id; clipPlaying = false;
-            try { await clipView.CoreWebView2.ExecuteScriptAsync("window.loadClip && loadClip(" + J.Str(id) + "," + ((int)P.Time).ToString() + ")"); } catch { }
+            try { await clipView.CoreWebView2.ExecuteScriptAsync("window.loadClip && loadClip(" + J.Str(id) + "," + ((int)Math.Max(0, P.Time + ClipOff())).ToString() + ")"); } catch { }
         }
         async Task EnsureClipView()
         {
@@ -264,19 +423,24 @@ namespace YouPlay
             try
             {
                 clipView = new Microsoft.Web.WebView2.Wpf.WebView2CompositionControl { IsHitTestVisible = false };
-                clipHost.Children.Add(clipView); clipHost.Children.Add(new Border { Background = Ui.Br(Ui.A(Colors.Black, 0x8C)), IsHitTestVisible = false });
+                clipHost.Children.Add(clipView); clipHost.Children.Add(new Border { Background = Ui.Br(Ui.A(Colors.Black, 0x78)), IsHitTestVisible = false });
                 await clipView.EnsureCoreWebView2Async(E.Env);
                 var c = clipView.CoreWebView2;
                 c.IsMuted = true;
                 c.Settings.AreDefaultContextMenusEnabled = false;
+                c.Settings.AreDevToolsEnabled = false;
                 E.Block(c);
+                // inside the YouTube player frame: hide every button, title, pause sign and end screen — only the picture stays;
+                // the frame also follows the song to the frame (speeds up or slows down a little instead of jumping)
+                try { await c.AddScriptToExecuteOnDocumentCreatedAsync(ClipFrameJs); } catch { }
+                try { c.FrameCreated += (s, e) => { var f = e.Frame; try { f.DOMContentLoaded += (a, b) => { try { var _ = f.ExecuteScriptAsync(ClipFrameJs); } catch { } }; } catch { } }; } catch { }
                 c.AddWebResourceRequestedFilter("https://youplay.local/*", Microsoft.Web.WebView2.Core.CoreWebView2WebResourceContext.All);
                 c.WebResourceRequested += (s, e) => { if (e.Request.Uri.StartsWith("https://youplay.local/")) e.Response = E.Env.CreateWebResourceResponse(new System.IO.MemoryStream(System.Text.Encoding.UTF8.GetBytes(ClipHtml)), 200, "OK", "Content-Type: text/html; charset=utf-8"); };
                 c.WebMessageReceived += (s, e) =>
                 {
                     var m = J.Parse(e.TryGetWebMessageAsString());
                     if (J.S(m, "ev") == "ready") clipReady = true;
-                    else if (J.S(m, "ev") == "playing") { if (!clipPlaying) { clipPlaying = true; Ui.Fade(clipHost, 1, 900); } }
+                    else if (J.S(m, "ev") == "playing") { if (!clipPlaying && clipId != null) { clipPlaying = true; Ui.Fade(clipHost, 1, 900); clipBar.Visibility = Visibility.Visible; PaintClipOff(); } }
                     else if (J.S(m, "ev") == "error") StopClip();
                 };
                 var done = new TaskCompletionSource<bool>();
@@ -290,25 +454,66 @@ namespace YouPlay
         {
             clipPlaying = false; clipId = null;
             Ui.Fade(clipHost, 0, 300);
+            if (clipBar != null) clipBar.Visibility = Visibility.Collapsed;
             try { if (clipView != null && clipView.CoreWebView2 != null) clipView.CoreWebView2.ExecuteScriptAsync("window.stopClip && stopClip()"); } catch { }
         }
+        /// <summary>Every tick (250 ms): the song position, so the clip keeps step with it.</summary>
         void SyncClip()
         {
-            if (clipView == null || clipId == null || clipView.CoreWebView2 == null || (DateTime.Now - clipSync).TotalSeconds < 2) return;
-            clipSync = DateTime.Now;
-            try { clipView.CoreWebView2.ExecuteScriptAsync("window.syncClip && syncClip(" + P.Time.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "," + (P.Playing ? "true" : "false") + ")"); } catch { }
+            if (clipView == null || clipId == null || clipView.CoreWebView2 == null) return;
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            try { clipView.CoreWebView2.ExecuteScriptAsync("window.syncClip && syncClip(" + (P.Smooth + ClipOff()).ToString("0.000", inv) + "," + (P.Playing ? "true" : "false") + ")"); } catch { }
         }
-        const string ClipHtml = @"<!doctype html><html><head><meta charset='utf-8'><style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p,iframe{position:fixed;left:-17.5vw;top:-17.5vh;width:135vw!important;height:135vh!important;border:0;pointer-events:none}</style></head><body><div id='p'></div>
+        // per-track shift of the clip against the song (a clip often starts with an intro the song does not have)
+        double ClipOff() { var o = Store.Obj("clipOffsets"); return P.Cur != null && o != null ? J.D(o, P.Cur.Key) : 0; }
+        void PaintClipOff() { var o = ClipOff(); clipOffText.Text = o == 0 ? "синхр." : (o > 0 ? "+" : "") + o.ToString("0.0").Replace('.', ',') + " с"; }
+        void NudgeClip(double d)
+        {
+            if (P.Cur == null) return;
+            var o = Store.Obj("clipOffsets") ?? new Dictionary<string, object>();
+            o[P.Cur.Key] = d == 0 ? 0 : Math.Round((ClipOff() + d) * 10) / 10; Store.Set("clipOffsets", o); PaintClipOff(); SyncClip();
+        }
+        const string ClipHtml = @"<!doctype html><html><head><meta charset='utf-8'><style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p,iframe{position:fixed;left:-6vw;top:-6vh;width:112vw!important;height:112vh!important;border:0;pointer-events:none}</style></head><body><div id='p'></div>
 <script>
 function send(o){try{chrome.webview.postMessage(JSON.stringify(o));}catch(e){}}
-var pl=null,want=null;
+var pl=null,want=null,frameOk=false,lastApi=0;
+window.addEventListener('message',function(e){if(e.data&&e.data.yp==='frameok')frameOk=true;});
 function onYouTubeIframeAPIReady(){send({ev:'ready'});if(want)loadClip(want[0],want[1]);}
-window.loadClip=function(id,t){if(!window.YT||!YT.Player){want=[id,t];return;}if(pl&&pl.loadVideoById){pl.loadVideoById({videoId:id,startSeconds:t});pl.mute();return;}
-pl=new YT.Player('p',{videoId:id,playerVars:{autoplay:1,mute:1,controls:0,disablekb:1,fs:0,iv_load_policy:3,modestbranding:1,rel:0,playsinline:1,start:Math.floor(t)},
+window.loadClip=function(id,t){if(!window.YT||!YT.Player){want=[id,t];return;}if(pl&&pl.loadVideoById){pl.loadVideoById({videoId:id,startSeconds:Math.max(0,t)});pl.mute();return;}
+pl=new YT.Player('p',{videoId:id,playerVars:{autoplay:1,mute:1,controls:0,disablekb:1,fs:0,iv_load_policy:3,modestbranding:1,rel:0,playsinline:1,cc_load_policy:0,start:Math.max(0,Math.floor(t))},
 events:{onReady:function(e){e.target.mute();e.target.setVolume(0);e.target.playVideo();},onStateChange:function(e){if(e.data===1)send({ev:'playing'});},onError:function(){send({ev:'error'});}}});};
-window.syncClip=function(t,playing){if(!pl||!pl.getCurrentTime)return;try{if(!pl.isMuted())pl.mute();pl.setVolume(0);}catch(e){}if(Math.abs(pl.getCurrentTime()-t)>1.5)pl.seekTo(t,true);var s=pl.getPlayerState();if(playing&&s!==1)pl.playVideo();if(!playing&&s===1)pl.pauseVideo();};
+window.syncClip=function(t,playing){
+var f=document.querySelector('iframe');if(f&&f.contentWindow){try{f.contentWindow.postMessage({yp:'sync',t:t,playing:playing,at:Date.now()},'*');}catch(e){}}
+if(frameOk||!pl||!pl.getCurrentTime||Date.now()-lastApi<1500)return;lastApi=Date.now();
+try{if(!pl.isMuted())pl.mute();pl.setVolume(0);}catch(e){}var tt=Math.max(0,t);if(Math.abs(pl.getCurrentTime()-tt)>0.8)pl.seekTo(tt,true);var s=pl.getPlayerState();if(playing&&s!==1)pl.playVideo();if(!playing&&s===1)pl.pauseVideo();};
 window.stopClip=function(){if(pl&&pl.stopVideo)pl.stopVideo();};
 </script><script src='https://www.youtube.com/iframe_api'></script></body></html>";
+        // runs inside the YouTube embed frame only
+        const string ClipFrameJs = @"(function(){
+if(window.__ypClip||!/(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname)||location.pathname.indexOf('/embed/')!==0)return;window.__ypClip=1;
+var css='.html5-video-player>:not(.html5-video-container){display:none!important}'+
+'.ytp-chrome-top,.ytp-chrome-bottom,.ytp-gradient-top,.ytp-gradient-bottom,.ytp-pause-overlay,.ytp-large-play-button,.ytp-spinner,.ytp-watermark,.ytp-ce-element,.ytp-endscreen-content,.ytp-cards-teaser,.ytp-paid-content-overlay,.ytp-impression-link,.ytp-show-cards-title,.ytp-title,.ytp-youtube-button,.ytp-contextmenu,.ytp-tooltip,.ytp-bezel,.ytp-bezel-text-wrapper,.ytp-caption-window-container,.iv-branding,.annotation{display:none!important}'+
+'html,body,#player,.html5-video-player{background:#000!important;cursor:none!important}'+
+'.html5-video-container,video.html5-main-video{position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important}video.html5-main-video{object-fit:cover!important}';
+function addCss(){if(document.getElementById('yp-clip-css'))return;var s=document.createElement('style');s.id='yp-clip-css';s.textContent=css;(document.head||document.documentElement).appendChild(s);}
+if(document.documentElement)addCss();document.addEventListener('DOMContentLoaded',addCss);
+var S=null,told=false;
+window.addEventListener('message',function(e){var d=e.data;if(!d||d.yp!=='sync')return;S=d;step();});
+function step(){
+var v=document.querySelector('video');if(!v||!S)return;
+if(!told){told=true;try{parent.postMessage({yp:'frameok'},'*');}catch(x){}}
+addCss();v.muted=true;
+var tgt=S.t+(S.playing?Math.min(1,(Date.now()-S.at)/1000):0),dur=isFinite(v.duration)?v.duration:0;
+if(tgt<0){if(!v.paused)v.pause();if(v.currentTime>0.05)v.currentTime=0;v.playbackRate=1;return;}
+if(dur&&tgt>dur-0.1){if(!v.paused)v.pause();return;}
+if(!S.playing){if(!v.paused)v.pause();if(Math.abs(v.currentTime-tgt)>0.3)v.currentTime=tgt;v.playbackRate=1;return;}
+var d=v.currentTime-tgt;
+if(Math.abs(d)>1||(v.readyState<3&&Math.abs(d)>0.4)){v.currentTime=tgt+0.12;v.playbackRate=1;}
+else{var r=Math.abs(d)<0.04?1:1-Math.max(-0.15,Math.min(0.15,d*0.8));if(Math.abs(v.playbackRate-r)>0.004)v.playbackRate=r;}
+if(v.paused){var p=v.play();if(p&&p.catch)p.catch(function(){});}
+}
+setInterval(step,200);
+})();";
         Border SmallChip(string s, Action a) { return SmallChipEl(Ui.Text(s, 12, Ui.TEXT, true), a); }
         Border SmallChipEl(TextBlock t, Action a) { t.VerticalAlignment = VerticalAlignment.Center; return Ui.Click(new Border { Height = 30, Padding = new Thickness(12, 0, 12, 0), CornerRadius = Ui.CR(15), Background = Ui.Br(Ui.A(Colors.White, 0x18)), Child = t, Margin = new Thickness(6, 0, 0, 0) }, a, Ui.A(Colors.White, 0x2A)); }
         void SetPane(string p)
@@ -398,6 +603,8 @@ window.stopClip=function(){if(pl&&pl.stopVideo)pl.stopVideo();};
                 LoadLyrics(t);
                 UnflipCover(); StopClip(); clipFor = null; if (npOpen) Dispatcher.BeginInvoke((Action)(async () => { await Task.Delay(2500); CheckClip(); }));
                 if (npOpen && npPane == "queue") PaintQueue();
+                if (npHero) PaintUpNext();
+                if (clipOffText != null) PaintClipOff();
             }
             PaintNP();
         }
@@ -417,7 +624,7 @@ window.stopClip=function(){if(pl&&pl.stopVideo)pl.stopVideo();};
         int lyReq, lyLast = -2; double lyDur, smooth; bool lyTempo; DateTime lyFrame = DateTime.MinValue;
         static readonly Regex TEMPO = new Regex("(slowed|sped|speed up|nightcore|daycore)", RegexOptions.IgnoreCase);
         static string Clean(string t) { t = Regex.Replace(t, @"\s*[(\[][^)\]]*(slowed|sped|reverb|nightcore|official|video|audio|lyric|mv|remaster|hd|hq|клип)[^)\]]*[)\]]", "", RegexOptions.IgnoreCase); return Regex.Replace(t, @"\s*-\s*(official|lyric).*$", "", RegexOptions.IgnoreCase).Trim(); }
-        void LyMsg(string s) { lyPanel.Children.Clear(); ly.Clear(); lyShift.BeginAnimation(TranslateTransform.YProperty, null); lyShift.Y = 120; var t = Ui.Wrap(s, 18, Ui.MUTED, true); t.TextAlignment = TextAlignment.Center; t.Margin = new Thickness(0, 0, 0, 0); lyPanel.Children.Add(t); }
+        void LyMsg(string s) { lyPanel.Children.Clear(); ly.Clear(); lyShift.BeginAnimation(TranslateTransform.YProperty, null); lyShift.Y = 120; var t = Ui.Wrap(s, 18, Ui.MUTED, true); t.Tag = "msg"; t.TextAlignment = TextAlignment.Center; t.Margin = new Thickness(0, 0, 0, 0); lyPanel.Children.Add(t); }
         async void LoadLyrics(Track it)
         {
             int my = ++lyReq; lyLast = -2; lyDur = 0; lySrc.Text = ""; PaintOffset();
@@ -526,7 +733,8 @@ window.stopClip=function(){if(pl&&pl.stopVideo)pl.stopVideo();};
                 lyShift.BeginAnimation(TranslateTransform.YProperty, null); lyShift.Y = 20;
                 lySrc.Text = "Синхронного текста нет — показан обычный (" + (ytm ? "YouTube Music" : J.S(res, "via").Length > 0 ? J.S(res, "via") : "LRCLIB") + "). Прокрутка колёсиком.";
             }
-            else LyMsg(res != null && J.B(res, "instrumental") ? "♪ Инструментал" : net ? "Нет связи с сервером текстов" : "Текст для этой песни не найден");
+            else { LyMsg(res != null && J.B(res, "instrumental") ? "♪ Инструментал" : net ? "Нет связи с сервером текстов" : "Текст для этой песни не найден"); return; }
+            AlignLyrics();
         }
         double Ratio() { double d = P.Dur; if (lyDur <= 0 || d <= 0) return 1; double k = lyDur / d; return k < .55 || k > 1.8 ? 1 : (lyTempo || Math.Abs(k - 1) > .04 ? k : 1); }
         double Offset() { var o = Store.Obj("offsets"); return P.Cur != null && o != null ? J.D(o, P.Cur.Key) : 0; }

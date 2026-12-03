@@ -109,6 +109,12 @@ Section "Install"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${OLDGUID}"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{${OLDGUID}}"
 
+  ; youplay:// track links open in YouPlay
+  WriteRegStr HKCU "Software\Classes\youplay" "" "URL:YouPlay"
+  WriteRegStr HKCU "Software\Classes\youplay" "URL Protocol" ""
+  WriteRegStr HKCU "Software\Classes\youplay\DefaultIcon" "" '"$INSTDIR\YouPlay.exe",0'
+  WriteRegStr HKCU "Software\Classes\youplay\shell\open\command" "" '"$INSTDIR\YouPlay.exe" "%1"'
+
   ${GetParameters} $R0
   ClearErrors
   ${GetOptions} $R0 "/norun" $R1
@@ -123,5 +129,6 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\YouPlay.lnk"
   RMDir /r "$INSTDIR"
   DeleteRegKey HKCU "${UNINST_KEY}"
+  DeleteRegKey HKCU "Software\Classes\youplay"
   ; the sign-in profile in %LOCALAPPDATA%\YouPlay is kept so a reinstall stays signed in
 SectionEnd

@@ -76,7 +76,7 @@ namespace YouPlay
             try { await E.Init(); }
             catch (Exception ex) { MessageBox.Show(this, "Не удалось запустить WebView2: " + ex.Message + "\n\nУстановите «Microsoft Edge WebView2 Runtime» с сайта Microsoft.", "YouPlay"); Close(); return; }
             E.Adblock = Store.Bool("adblock", true);
-            E.ReadyChanged += () => { E.Eng("audioOnly", "value", true); E.Volume(Store.Num("volume", 1)); ApplyEq(); if (tab == "home" && stack.Count == 1 && Store.Obj("home") == null) LoadHome(); if (tab == "settings") ShowTab("settings"); SyncArtists(); };
+            E.ReadyChanged += () => { E.Eng("audioOnly", "value", true); E.Volume(Store.Num("volume", 1)); ApplyEq(); if (tab == "home" && stack.Count == 1 && Store.Obj("home") == null) LoadHome(); if (tab == "settings") ShowTab("settings"); SyncArtists(); TryPendingLink(); };
             P.TrackChanged += OnTrack; P.StateChanged += OnPlayState;
             if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal; Activate(); ShowTab("home");
             var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) }; t.Tick += (s, e) => Tick(); t.Start();
@@ -215,6 +215,7 @@ namespace YouPlay
             if (e.Key == Key.F9) { try { System.IO.File.AppendAllText(System.IO.Path.Combine(Program.Data, "errors.log"), "LY shift=" + lyShift.Y + " panelH=" + lyPanel.ActualHeight + " boxH=" + lyBox.ActualHeight + " boxW=" + lyBox.ActualWidth + " lines=" + ly.Count + " last=" + lyLast + " kids=" + lyPanel.Children.Count + " vis=" + lyBox.Visibility + " panelW=" + lyPanel.ActualWidth + " op=" + lyPanel.Opacity + Environment.NewLine); } catch { } return; }
             if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.F) { searchBox.Focus(); searchBox.SelectAll(); e.Handled = true; return; }
             if (inText) return;
+            if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.V) { if (PasteLink()) e.Handled = true; return; }
             if (e.Key == Key.Space) { P.Toggle(); e.Handled = true; }
             else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Right) P.Next(false);
             else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Left) P.Prev();
@@ -396,6 +397,7 @@ namespace YouPlay
         }
         async void DoSearch(string q)
         {
+            if (ShareLink.Read(q) != null) { searchBox.Text = ""; OpenLink(q); return; }
             lastQ = q; var my = ++searchSeq;
             sYt = null; sSc = null; sMore = new List<Track>();
             sLocal = (await LocalTracks()).Where(t => (t.Title + " " + t.Artist).IndexOf(q, StringComparison.CurrentCultureIgnoreCase) >= 0).ToList();
@@ -706,8 +708,12 @@ namespace YouPlay
             body.Children.Add(SetTitle("Воспроизведение"));
             body.Children.Add(Toggle("autoNP", true, "Открывать плеер на весь экран при запуске трека", "Обложка, текст по словам и очередь"));
             body.Children.Add(Toggle("adblock", true, "Блокировка рекламы", "Реклама в YouTube Music не показывается и не звучит"));
+            body.Children.Add(SetTitle("Экран «Сейчас играет»"));
+            body.Children.Add(new Border { Padding = new Thickness(16, 14, 16, 2), CornerRadius = Ui.CR(16), Background = Ui.Br(Ui.SURF), Margin = new Thickness(0, 0, 0, 8), Child = LayoutChoices(() => { ApplyNPLayout(); KeepScroll(() => ShowTab("settings")); }) });
+            body.Children.Add(SetTitle("Поделиться"));
+            body.Children.Add(AccRowEl("link", Ui.Accent, "Ссылки YouPlay", Ui.Wrap("«Поделиться» в меню трека или в «Сейчас играет» даёт ссылку youplay://, которую открывает только YouPlay. Получили ссылку — кликните по ней или нажмите Ctrl+V в окне YouPlay", 13, Ui.MUTED), null, null));
             body.Children.Add(SetTitle("Бета"));
-            body.Children.Add(Toggle("clipBg", false, "Клип на фоне (бета)", "В «Сейчас играет» вместо фона играет клип без звука, если он есть у трека. Если клипа нет — остаётся фон в цвет обложки"));
+            body.Children.Add(Toggle("clipBg", false, "Клип на фоне (бета)", "В «Сейчас играет» за текстом идёт клип без звука и без кнопок YouTube — синхронно с треком. Если клип спешит или отстаёт, подвиньте его кнопками «Клип ±0,5 с» вверху. Нет клипа — остаётся фон в цвет обложки"));
             body.Children.Add(SetTitle("Моя музыка"));
             body.Children.Add(AccRow("music", Ui.LOCAL, "Папка с музыкой", Engine.MusicFolder(), "Выбрать", PickFolder));
             body.Children.Add(SetTitle("Не предлагать"));
@@ -717,6 +723,15 @@ namespace YouPlay
             updLine = Ui.Text(UpdText(), 13, Ui.MUTED);
             body.Children.Add(AccRowEl("update", Ui.Accent, "YouPlay " + Program.Version, updLine, "Проверить", () => { Updater.State = "checking"; updAsked = false; OnUpdateState(); Task.Run(() => { try { Updater.Check(true); } catch { Updater.State = "error"; } Dispatcher.BeginInvoke((Action)OnUpdateState); }); }));
             return Ui.Scroll(body);
+        }
+        /// <summary>Rebuilds the settings page without jumping back to its top.</summary>
+        void KeepScroll(Action rebuild)
+        {
+            FrameworkElement v; roots.TryGetValue("settings", out v);
+            var sv = v as ScrollViewer; double off = sv != null ? sv.VerticalOffset : 0;
+            rebuild();
+            roots.TryGetValue("settings", out v); sv = v as ScrollViewer;
+            if (sv != null) Dispatcher.BeginInvoke((Action)(() => sv.ScrollToVerticalOffset(off)), System.Windows.Threading.DispatcherPriority.Loaded);
         }
         async void CheckSc() { var d = await E.Soundcloud("status", ""); scChecked = true; scLogin = J.B(d, "login"); scUser = J.S(d, "user"); if (tab == "settings" && stack.Count == 1) ShowTab("settings"); }
         async void Login(string service)

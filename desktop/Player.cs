@@ -14,6 +14,9 @@ namespace YouPlay
         public bool Playing, Shuffle, Radio;
         public int Repeat;   // 0 off, 1 all, 2 one
         public double Time, Dur;
+        DateTime timeAt = DateTime.UtcNow;
+        /// <summary>Play position between engine updates (they come every 250 ms): for the background clip.</summary>
+        public double Smooth { get { if (Cur == null || !Playing || Cur.Src != "yt") return Time; return Time + Math.Max(0, Math.Min(0.6, (DateTime.UtcNow - timeAt).TotalSeconds)); } }
         public event Action TrackChanged, StateChanged;
         public Func<Track, bool> IsDisliked = t => false;
         DateTime scTick = DateTime.MinValue, lastPlay = DateTime.MinValue, ytHush = DateTime.MinValue;
@@ -70,7 +73,7 @@ namespace YouPlay
         // pause silences every source, so nothing can keep playing in the background
         public void Pause() { E.Control("pause"); E.StopPage(); Playing = false; Changed(); }
         public void Resume() { if (Cur == null) return; if (Cur.Src == "yt") E.Control("play"); else E.PlCmd(Cur.Src, "play", 0); Playing = true; Changed(); }
-        public void Seek(double t) { if (Cur == null) return; Time = t; if (Cur.Src == "yt") E.Control("seek", "time", t); else E.PlCmd(Cur.Src, "seek", t); Changed(); }
+        public void Seek(double t) { if (Cur == null) return; Time = t; timeAt = DateTime.UtcNow; if (Cur.Src == "yt") E.Control("seek", "time", t); else E.PlCmd(Cur.Src, "seek", t); Changed(); }
         void Changed() { if (StateChanged != null) StateChanged(); }
 
         /// <summary>Called often by the window: keeps SoundCloud time moving between widget updates.</summary>
@@ -96,7 +99,7 @@ namespace YouPlay
                 else if (J.S(s, "title").Length > 0) Adopt(s);
                 else return;
             }
-            Playing = J.B(s, "playing"); Time = J.D(s, "time"); var d = J.D(s, "dur"); if (d > 0) Dur = d;
+            Playing = J.B(s, "playing"); Time = J.D(s, "time"); timeAt = DateTime.UtcNow; var d = J.D(s, "dur"); if (d > 0) Dur = d;
             if (Cur.Art.Length == 0) Cur.Art = J.S(s, "art");
             if (Cur.Title.Length == 0) Cur.Title = J.S(s, "title");
             if (Cur.ArtistHref == null && J.S(s, "artistHref").Length > 0) Cur.ArtistHref = J.S(s, "artistHref");

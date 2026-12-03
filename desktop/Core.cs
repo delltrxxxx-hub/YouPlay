@@ -51,8 +51,10 @@ namespace YouPlay
             bool first;
             using (var mutex = new Mutex(true, "YouPlay.SingleInstance." + Data.GetHashCode().ToString("x"), out first))
             {
+                string link = args.FirstOrDefault(a => a.StartsWith(ShareLink.Scheme + ":", StringComparison.OrdinalIgnoreCase));
                 if (!first)
                 {
+                    if (link != null) ShareLink.SendToRunning(link);
                     foreach (var p in Process.GetProcessesByName("YouPlay"))
                         if (p.Id != Process.GetCurrentProcess().Id && p.MainWindowHandle != IntPtr.Zero) { ShowWindow(p.MainWindowHandle, 9); SetForegroundWindow(p.MainWindowHandle); }
                     return;
@@ -65,7 +67,11 @@ namespace YouPlay
                 Updater.Enabled = !(Array.IndexOf(args, "--no-update") >= 0 && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("YOUPLAY_DATA_DIR")));
                 var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
                 app.DispatcherUnhandledException += (s, e) => { try { File.AppendAllText(Path.Combine(Data, "errors.log"), DateTime.Now + " " + e.Exception + "\r\n"); } catch { } e.Handled = true; };
+                // youplay:// links open in this YouPlay (not in a separate test copy)
+                if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("YOUPLAY_DATA_DIR"))) System.Threading.Tasks.Task.Run(() => ShareLink.Register());
                 var w = new MainWindow();
+                w.PendingLink = link;
+                ShareLink.Listen(text => w.Dispatcher.BeginInvoke((Action)(() => w.OpenLinkFromOutside(text))));
                 app.Run(w);
             }
         }
