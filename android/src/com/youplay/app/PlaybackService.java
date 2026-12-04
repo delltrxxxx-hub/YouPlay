@@ -16,7 +16,9 @@ import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.os.Build;
 import android.net.wifi.WifiManager;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 
 import org.json.JSONObject;
@@ -34,6 +36,9 @@ public class PlaybackService extends Service {
     MediaSession session;
     // while music plays the phone must not put the CPU or Wi-Fi to sleep, or the hidden player stutters and stops with the screen off
     PowerManager.WakeLock cpu; WifiManager.WifiLock wifi;
+    // a pause between two tracks lasts a moment: let go of the locks and the foreground state only after a real pause
+    final Handler h = new Handler(Looper.getMainLooper());
+    final Runnable idle = () -> { if (!playing) { locks(false); stopForeground(STOP_FOREGROUND_DETACH); } };
 
     /** Called with the JSON the page sends: {title, artist, art, playing, src}. */
     static void update(Context c, String json) {
@@ -120,10 +125,11 @@ public class PlaybackService extends Service {
         Notification n = b.build();
         if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
         else startForeground(ID, n);
-        locks(playing);
-        if (!playing) stopForeground(STOP_FOREGROUND_DETACH);   // paused: the notification stays but can be swiped away
+        h.removeCallbacks(idle);
+        if (playing) locks(true);
+        else h.postDelayed(idle, 15000);   // paused for 15 s: the notification stays but can be swiped away
     }
 
     @Override public IBinder onBind(Intent i) { return null; }
-    @Override public void onDestroy() { locks(false); session.release(); super.onDestroy(); }
+    @Override public void onDestroy() { h.removeCallbacks(idle); locks(false); session.release(); super.onDestroy(); }
 }

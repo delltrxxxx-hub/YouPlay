@@ -1236,16 +1236,24 @@ public class MainActivity extends Activity implements Player.View {
         npLike = Ui.iconButton("heartLine", 44, 28, Ui.TEXT, 0, this::like); meta.addView(npLike);
         body.addView(meta);
         npSeek = new SeekBar(this); npSeek.setMax(1000);
-        npSeek.setProgressTintList(ColorStateList.valueOf(Ui.TEXT)); npSeek.setProgressBackgroundTintList(ColorStateList.valueOf(0x4DFFFFFF));
-        GradientDrawable thumb = oval(Ui.TEXT); thumb.setSize(Ui.dp(13), Ui.dp(13)); npSeek.setThumb(thumb);
+        // rounded 4 dp track; the thumb sits on the track's ends, so at 0:00 it is a full circle, not half of one
+        GradientDrawable trBg = Ui.round(0x40FFFFFF, 2), trFg = Ui.round(Color.WHITE, 2);
+        android.graphics.drawable.LayerDrawable track = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{trBg, new android.graphics.drawable.ClipDrawable(trFg, Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL)});
+        track.setId(0, android.R.id.background); track.setId(1, android.R.id.progress);
+        npSeek.setProgressDrawable(track);
+        npSeek.setProgressTintList(ColorStateList.valueOf(Ui.TEXT));
+        if (Build.VERSION.SDK_INT >= 29) { npSeek.setMinHeight(Ui.dp(4)); npSeek.setMaxHeight(Ui.dp(4)); }
+        GradientDrawable thumb = oval(Ui.TEXT); thumb.setSize(Ui.dp(14), Ui.dp(14)); npSeek.setThumb(thumb);
+        npSeek.setThumbOffset(Ui.dp(7));
         npSeek.setSplitTrack(false);
-        npSeek.setPadding(Ui.dp(6), Ui.dp(16), Ui.dp(6), Ui.dp(8));
+        npSeek.setPadding(Ui.dp(8), Ui.dp(16), Ui.dp(8), Ui.dp(8));
+        body.setClipToPadding(false); body.setClipChildren(false);
         npSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar s, int p, boolean user) { if (user && P.dur > 0) npCur.setText(Ui.fmt(p / 1000.0 * P.dur)); }
             public void onStartTrackingTouch(SeekBar s) { seeking = true; }
             public void onStopTrackingTouch(SeekBar s) { seeking = false; if (P.dur > 0) { P.seek(s.getProgress() / 1000.0 * P.dur); lyLast = -2; } }
         });
-        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP); sl.leftMargin = -Ui.dp(6); sl.rightMargin = -Ui.dp(6);
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP); sl.leftMargin = -Ui.dp(8); sl.rightMargin = -Ui.dp(8);
         body.addView(npSeek, sl);
         LinearLayout times = Ui.row(Gravity.CENTER_VERTICAL);
         npCur = Ui.line("0:00", 11.5f, 0xB3FFFFFF, false); npDur = Ui.line("0:00", 11.5f, 0xB3FFFFFF, false);
