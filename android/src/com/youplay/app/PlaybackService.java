@@ -32,6 +32,7 @@ public class PlaybackService extends Service {
     static final int ID = 7;
     static String title = "", artist = "", art = "", lastArt = "";
     static boolean playing = false;
+    static double pos = 0, dur = 0; static long posAt = 0;
     static Bitmap cover;
     MediaSession session;
     // while music plays the phone must not put the CPU or Wi-Fi to sleep, or the hidden player stutters and stops with the screen off
@@ -45,6 +46,7 @@ public class PlaybackService extends Service {
         try {
             JSONObject o = new JSONObject(json);
             title = o.optString("title"); artist = o.optString("artist"); art = o.optString("art"); playing = o.optBoolean("playing");
+            dur = o.optDouble("dur", 0); if (o.has("pos")) { pos = o.optDouble("pos", 0); posAt = android.os.SystemClock.elapsedRealtime(); }
             Intent i = new Intent(c, PlaybackService.class).setAction("update");
             if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
         } catch (Exception ignored) {}
@@ -63,6 +65,7 @@ public class PlaybackService extends Service {
             @Override public void onSkipToNext() { MainActivity.media("next"); }
             @Override public void onSkipToPrevious() { MainActivity.media("prev"); }
             @Override public void onStop() { MainActivity.media("pause"); }
+            @Override public void onSeekTo(long ms) { pos = ms / 1000.0; posAt = android.os.SystemClock.elapsedRealtime(); MainActivity.mediaSeek(pos); }
         });
         session.setActive(true);
         try {
@@ -103,14 +106,16 @@ public class PlaybackService extends Service {
             .putString(MediaMetadata.METADATA_KEY_TITLE, title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
             .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, cover)
+            .putLong(MediaMetadata.METADATA_KEY_DURATION, dur > 0 ? (long) (dur * 1000) : -1)
             .build());
         session.setPlaybackState(new PlaybackState.Builder()
-            .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
-            .setState(playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1f)
+            .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_SEEK_TO)
+            .setState(playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, (long) (pos * 1000), playing ? 1f : 0f, posAt > 0 ? posAt : android.os.SystemClock.elapsedRealtime())
             .build());
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b = new Notification.Builder(this, CH)
             .setSmallIcon(R.drawable.ic_stat)
+            .setColor(0xFFFF5A36)
             .setContentTitle(title.isEmpty() ? "YouPlay" : title)
             .setContentText(artist)
             .setLargeIcon(cover)

@@ -8,7 +8,7 @@ import java.util.List;
 
 /** One track (or a card that opens a page) from YouTube Music, SoundCloud or a file on the phone. */
 final class Track {
-    String src = "yt", kind = "song", videoId, url, id, title = "", artist = "", art = "", durText = "", browse, likedAt;
+    String src = "yt", kind = "song", videoId, url, id, title = "", artist = "", art = "", durText = "", browse, likedAt, album = "";
     double duration;
     boolean liked, disliked, round;
 

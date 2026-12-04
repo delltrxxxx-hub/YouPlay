@@ -49,20 +49,78 @@ final class Ui {
     static final int YT = 0xFFFF4E45, SC = 0xFFFF7A1A, LOCAL = 0xFF2BC48A;
     static final Handler main = new Handler(Looper.getMainLooper());
 
-    /** id, name, description, preview background, preview accent */
+    /** id, name, description */
     static final String[][] THEMES = {
         {"spotify", "Spotify-стиль", "Чёрный, зелёный акцент, плеер в цвет обложки"},
+        {"glass", "Liquid Glass", "Стекло и размытие, плавающее меню, всё в цвет обложки"},
+        {"aero", "Windows 7", "Aero: глянцевое стекло, панель задач, кнопка-шар"},
+        {"holo", "Android 4", "Holo: чёрный и голубой, вкладки сверху, строгие формы"},
         {"classic", "YouPlay", "Тёплый, мягкие формы, размытая обложка"},
         {"midnight", "Полночь", "Глубокий синий, плеер в цвет обложки"},
         {"amoled", "AMOLED", "Чистый чёрный — бережёт батарею"},
     };
     static int defaultAccent(String id) {
-        switch (id) { case "classic": return 0xFFFF5A36; case "midnight": return 0xFF4A7DFF; case "amoled": return 0xFFFF3D6E; default: return 0xFF1ED760; }
+        switch (id) { case "classic": return 0xFFFF5A36; case "midnight": return 0xFF4A7DFF; case "amoled": return 0xFFFF3D6E; case "glass": return 0xFFFFFFFF; case "aero": return 0xFF3FA9F5; case "holo": return 0xFF33B5E5; default: return 0xFF1ED760; }
     }
-    static int previewBg(String id) { switch (id) { case "classic": return 0xFF1C1512; case "midnight": return 0xFF141925; case "amoled": return 0xFF000000; default: return 0xFF121212; } }
+    static int previewBg(String id) { switch (id) { case "classic": return 0xFF1C1512; case "midnight": return 0xFF141925; case "amoled": return 0xFF000000; case "glass": return 0xFF2B2F45; case "aero": return 0xFF16466E; case "holo": return 0xFF101010; default: return 0xFF121212; } }
+
+    // ── the look of a theme beyond its colours ──
+    /** flat (Spotify, YouPlay, Midnight, AMOLED), glass (Liquid Glass), aero (Windows 7), holo (Android 4) */
+    static String STYLE = "flat";
+    /** bar: a bar at the bottom; float: a floating glass capsule; taskbar: a Windows 7 taskbar; top: Holo tabs under the status bar */
+    static String NAV_MODE = "bar";
+    static boolean glass() { return "glass".equals(STYLE); }
+    static boolean aero() { return "aero".equals(STYLE); }
+    static boolean holo() { return "holo".equals(STYLE); }
+    /** A card / panel. */
+    static Drawable card(float r) {
+        if (glass()) { GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x2EFFFFFF, 0x14FFFFFF}); g.setCornerRadius(dp(r)); g.setStroke(dp(1), 0x38FFFFFF); return g; }
+        if (aero()) {
+            GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x55FFFFFF, 0x22FFFFFF, 0x18FFFFFF}); base.setCornerRadius(dp(Math.min(r, 6))); base.setStroke(dp(1), 0x70FFFFFF);
+            GradientDrawable gloss = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x30FFFFFF, 0x00FFFFFF}); float k = dp(Math.min(r, 6)); gloss.setCornerRadii(new float[]{k, k, k, k, 0, 0, 0, 0});
+            android.graphics.drawable.LayerDrawable l = new android.graphics.drawable.LayerDrawable(new Drawable[]{base, gloss});
+            l.setLayerInsetBottom(1, dp(18)); l.setLayerInset(1, dp(1), dp(1), dp(1), dp(18));
+            return l;
+        }
+        if (holo()) { GradientDrawable g = new GradientDrawable(); g.setColor(SURF); g.setCornerRadius(dp(2)); return g; }
+        return round(SURF, r);
+    }
+    /** The background behind every screen; Liquid Glass follows the colour of the cover. */
+    static Drawable appBg(int dom) {
+        if (glass()) return new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{shade(dom, 0.42f, 0.35f, 0.8f), shade(dom, 0.20f, 0.3f, 0.7f), 0xFF0A0A12});
+        if (aero()) return new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF2E7DB8, 0xFF16466E, 0xFF0A2440, 0xFF061629});
+        return new ColorDrawable(BG);
+    }
+    /** Typeface for headings: Holo used thin Roboto, Windows 7 a regular Segoe-like face. */
+    static Typeface headFace() { return holo() ? Typeface.create("sans-serif-light", Typeface.NORMAL) : aero() ? Typeface.create("sans-serif", Typeface.NORMAL) : Typeface.create("sans-serif", Typeface.BOLD); }
+    /** The big round play button of the player. */
+    static Drawable playOrb() {
+        if (aero()) {   // the glassy blue orb of Windows Media Player
+            GradientDrawable o = new GradientDrawable(); o.setShape(GradientDrawable.OVAL); o.setGradientType(GradientDrawable.RADIAL_GRADIENT); o.setGradientRadius(dp(46)); o.setGradientCenter(0.5f, 0.75f);
+            o.setColors(new int[]{0xFF7FD0FF, 0xFF1F78C8, 0xFF0B3C78}); o.setStroke(dp(2), 0xAAE6F4FF);
+            GradientDrawable gl = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xCCFFFFFF, 0x10FFFFFF}); gl.setShape(GradientDrawable.OVAL);
+            android.graphics.drawable.LayerDrawable l = new android.graphics.drawable.LayerDrawable(new Drawable[]{o, gl}); l.setLayerInset(1, dp(10), dp(4), dp(10), dp(36));
+            return l;
+        }
+        GradientDrawable g = new GradientDrawable(); g.setShape(GradientDrawable.OVAL);
+        if (glass()) { g.setColor(0x40FFFFFF); g.setStroke(dp(1), 0x66FFFFFF); }
+        else if (holo()) { g.setColor(Color.TRANSPARENT); g.setStroke(dp(2), ACCENT); }
+        else g.setColor(TEXT);
+        return g;
+    }
+    static int playIcon() { return glass() || aero() || holo() ? Color.WHITE : 0xFF000000; }
     static void theme(String id, int accent) {
-        THEME = id;
+        THEME = id; STYLE = "flat"; NAV_MODE = "bar";
         switch (id) {
+            case "glass":
+                BG = 0xFF0E0F18; SURF = 0x26FFFFFF; S2 = 0x22FFFFFF; S3 = 0x33FFFFFF; TEXT = 0xFFFFFFFF; MUTED = 0xCCFFFFFF; FAINT = 0x88FFFFFF;
+                NAV = 0x00000000; FIELD = 0x26FFFFFF; FIELD_TEXT = TEXT; RC = 22; RCOVER = 16; PILL_NAV = true; BLUR_NP = true; STYLE = "glass"; NAV_MODE = "float"; break;
+            case "aero":
+                BG = 0xFF0B2A4A; SURF = 0x33FFFFFF; S2 = 0x2AFFFFFF; S3 = 0x44FFFFFF; TEXT = 0xFFFFFFFF; MUTED = 0xDDE3F1FF; FAINT = 0x99C8DCF0;
+                NAV = 0xFF0A1A2C; FIELD = 0xF2FFFFFF; FIELD_TEXT = 0xFF1A1A1A; RC = 5; RCOVER = 3; PILL_NAV = false; BLUR_NP = true; STYLE = "aero"; NAV_MODE = "taskbar"; break;
+            case "holo":
+                BG = 0xFF000000; SURF = 0xFF1B1B1B; S2 = 0xFF262626; S3 = 0xFF333333; TEXT = 0xFFF2F2F2; MUTED = 0xFF9E9E9E; FAINT = 0xFF5E5E5E;
+                NAV = 0xFF000000; FIELD = 0xFF1B1B1B; FIELD_TEXT = TEXT; RC = 2; RCOVER = 0; PILL_NAV = false; BLUR_NP = false; STYLE = "holo"; NAV_MODE = "top"; break;
             case "classic":
                 BG = 0xFF120D0B; SURF = 0xFF1C1512; S2 = 0xFF2A221E; S3 = 0xFF3A302B; TEXT = 0xFFF4EEEA; MUTED = 0xFFA79B94; FAINT = 0xFF6E625C;
                 NAV = BG; FIELD = S2; FIELD_TEXT = TEXT; RC = 16; RCOVER = 12; PILL_NAV = true; BLUR_NP = true; break;
@@ -130,12 +188,26 @@ final class Ui {
     }
     static ImageView iconOf(View button) { return (ImageView) button.getTag(); }
 
-    static TextView pill(String label, boolean filled, Runnable onClick) {
-        TextView t = text(label, 14, filled ? onAccent() : TEXT, true);
-        t.setGravity(Gravity.CENTER); t.setPadding(dp(18), 0, dp(18), 0);
-        GradientDrawable g = round(filled ? ACCENT : Color.TRANSPARENT, 22);
+    /** Button background in the theme's style. */
+    static Drawable button(boolean filled, int color) {
+        if (aero()) {   // glossy Windows 7 button: light top half, darker bottom half, thin light border
+            int top = filled ? lighten(color, 0.35f) : 0x66FFFFFF, bot = filled ? color : 0x26FFFFFF;
+            GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{top, bot}); g.setCornerRadius(dp(4)); g.setStroke(dp(1), filled ? 0xCCFFFFFF : 0x88FFFFFF);
+            GradientDrawable gl = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x55FFFFFF, 0x18FFFFFF}); gl.setCornerRadii(new float[]{dp(4), dp(4), dp(4), dp(4), 0, 0, 0, 0});
+            android.graphics.drawable.LayerDrawable l = new android.graphics.drawable.LayerDrawable(new Drawable[]{g, gl}); l.setLayerInset(1, dp(1), dp(1), dp(1), dp(20));
+            return l;
+        }
+        if (holo()) { GradientDrawable g = round(filled ? color : 0xFF333333, 2); return g; }
+        if (glass()) { GradientDrawable g = round(filled ? color : 0x26FFFFFF, 22); g.setStroke(dp(1), filled ? 0x00FFFFFF : 0x4DFFFFFF); return g; }
+        GradientDrawable g = round(filled ? color : Color.TRANSPARENT, 22);
         if (!filled) g.setStroke(dp(1), alpha(TEXT, 0x70));
-        t.setBackground(ripple(g, true));
+        return g;
+    }
+    static int lighten(int c, float k) { return Color.rgb(Math.min(255, (int) (Color.red(c) + (255 - Color.red(c)) * k)), Math.min(255, (int) (Color.green(c) + (255 - Color.green(c)) * k)), Math.min(255, (int) (Color.blue(c) + (255 - Color.blue(c)) * k))); }
+    static TextView pill(String label, boolean filled, Runnable onClick) {
+        TextView t = text(holo() ? label.toUpperCase() : label, holo() ? 13 : 14, filled ? onAccent() : TEXT, true);
+        t.setGravity(Gravity.CENTER); t.setPadding(dp(18), 0, dp(18), 0);
+        t.setBackground(ripple(button(filled, ACCENT), true));
         t.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
         if (onClick != null) clickable(t, onClick);
         return t;
@@ -143,7 +215,9 @@ final class Ui {
     static TextView chip(String label, boolean on) {
         TextView t = text(label, 13.5f, on ? onAccent() : TEXT, false);
         t.setGravity(Gravity.CENTER); t.setPadding(dp(14), 0, dp(14), 0);
-        t.setBackground(ripple(round(on ? ACCENT : S2, 16), true));
+        if (aero() || holo()) t.setBackground(ripple(button(on, ACCENT), true));
+        else if (glass()) { GradientDrawable g = round(on ? ACCENT : 0x22FFFFFF, 16); if (!on) g.setStroke(dp(1), 0x38FFFFFF); t.setBackground(ripple(g, true)); }
+        else t.setBackground(ripple(round(on ? ACCENT : S2, 16), true));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)); lp.rightMargin = dp(8);
         t.setLayoutParams(lp);
         return t;
