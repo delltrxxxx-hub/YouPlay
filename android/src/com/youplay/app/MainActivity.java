@@ -44,6 +44,8 @@ import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.CookieManager;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.BaseAdapter;
@@ -88,7 +90,8 @@ public class MainActivity extends Activity implements Player.View {
     final Map<String, View> tabRoots = new HashMap<>();
     JSONObject account = new JSONObject();
     boolean engineReady = false, online = true, scLogin = false, scChecked = false; String scUser = "";
-    int insetTop, insetBottom;
+    int insetTop, insetBottom, insetLeft, insetRight;
+    LinearLayout mainCol, sideBox;
     int dom = 0xFF404040;   // the main colour of the cover that plays now
 
     @Override protected void onCreate(Bundle saved) {
@@ -100,7 +103,7 @@ public class MainActivity extends Activity implements Player.View {
         Ui.theme(th, prefs.getInt("accent." + th, 0));
         Window w = getWindow();
         w.setStatusBarColor(Color.TRANSPARENT);
-        w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+        w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
 
         root = new FrameLayout(this);
@@ -111,11 +114,12 @@ public class MainActivity extends Activity implements Player.View {
         engine.adblock = prefs.getBoolean("adblock", true);
         P.engine = engine;
         root.setOnApplyWindowInsetsListener((v, in) -> {
-            if (Build.VERSION.SDK_INT >= 30) { android.graphics.Insets s = in.getInsets(WindowInsets.Type.systemBars()); insetTop = s.top; insetBottom = s.bottom; }
+            if (Build.VERSION.SDK_INT >= 30) { android.graphics.Insets s = in.getInsets(WindowInsets.Type.systemBars()); insetTop = s.top; insetBottom = s.bottom; android.graphics.Insets cu = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()); insetLeft = cu.left; insetRight = cu.right; }
             else { insetTop = in.getSystemWindowInsetTop(); insetBottom = in.getSystemWindowInsetBottom(); }
             applyInsets();
             return in;
         });
+        applyOrientation(); wasLand = land();
         buildUi();
         tick.run();
         Ui.main.post(lyFrameTick);
@@ -133,14 +137,25 @@ public class MainActivity extends Activity implements Player.View {
         if (appBox != null) root.removeView(appBox);
         if (npBox != null) root.removeView(npBox);
         if (toastBox != null) root.removeView(toastBox);
+        dropClip(); landscapeNP = false;
         tabRoots.clear(); stack.clear(); homeBody = null; searchBody = null; libBody = null; localBox = null; plBox = null;
         root.setBackgroundColor(Ui.BG);
-        getWindow().setNavigationBarColor(Ui.NAV);
-        appBox = Ui.col(); appBox.setBackgroundColor(Ui.BG);
+        navColor(false);
+        if (Build.VERSION.SDK_INT >= 29) { getWindow().setNavigationBarContrastEnforced(false); getWindow().setStatusBarContrastEnforced(false); }
+        boolean land = land(); wasLand = land;
+        appBox = land ? Ui.row(Gravity.TOP) : Ui.col(); appBox.setBackground(Ui.appBg(dom));
         root.addView(appBox, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+        mainCol = appBox; sideBox = null;
+        if (land) {   // like on Windows: a menu on the left, the pages and the mini player on the right
+            sideBox = Ui.col(); sideBox.setPadding(Ui.dp(12), Ui.dp(14), Ui.dp(12), Ui.dp(12));
+            sideBox.setBackgroundColor(Ui.glass() || Ui.aero() ? 0x33000000 : Ui.alpha(Ui.SURF | 0xFF000000, 0xFF));
+            appBox.addView(sideBox, new LinearLayout.LayoutParams(Ui.dp(210), Ui.MATCH));
+            mainCol = Ui.col(); appBox.addView(mainCol, new LinearLayout.LayoutParams(0, Ui.MATCH, 1));
+        }
         content = new FrameLayout(this);
-        appBox.addView(content, new LinearLayout.LayoutParams(Ui.MATCH, 0, 1));
+        mainCol.addView(content, new LinearLayout.LayoutParams(Ui.MATCH, 0, 1));
         buildMini(); buildTabs(); buildNowPlaying();
+        if (land) landNP();
         toastBox = new FrameLayout(this);
         root.addView(toastBox, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
         applyInsets(); root.requestApplyInsets();
@@ -149,12 +164,15 @@ public class MainActivity extends Activity implements Player.View {
             boolean wasOpen = npOpen; npOpen = false;
             lastArt = ""; onTrack();
             if (lyRes != null || lyMsgText != null) { if (lyRes != null) showLyrics(lyRes, lyNet, lyYtm); else lyMsg(lyMsgText); }
-            if (wasOpen) { npOpen = true; npBox.setVisibility(View.VISIBLE); paintNP(); }
+            if (wasOpen) { npOpen = true; npBox.setVisibility(View.VISIBLE); paintNP(); navColor(true); }
         }
     }
     void applyInsets() {
-        if (appBox != null) appBox.setPadding(0, insetTop, 0, insetBottom);
+        if (appBox != null) appBox.setPadding(insetLeft, insetTop, insetRight, insetBottom);
+        if (npBox != null) npBox.setPadding(insetLeft, 0, insetRight, 0);
         if (npTop != null) npTop.setPadding(Ui.dp(8), insetTop + Ui.dp(4), Ui.dp(8), 0);
+        if (npPage != null) npPage.setPadding(0, 0, 0, insetBottom + Ui.dp(14));   // keep the controls clear of the gesture bar
+        if (landscapeNP && npFlip != null) npFlip.setPadding(Ui.dp(22), insetTop + Ui.dp(14), Ui.dp(6), Ui.dp(14));
         if (npEnd != null) npEnd.setLayoutParams(new LinearLayout.LayoutParams(1, insetBottom + Ui.dp(28)));
         if (qBox != null) qBox.setPadding(0, insetTop, 0, insetBottom);
         if (lyFull != null) lyFull.setPadding(0, insetTop, 0, insetBottom);
@@ -164,12 +182,102 @@ public class MainActivity extends Activity implements Player.View {
     static final String[][] TABS = {{"home", "Главная", "home"}, {"search", "Поиск", "search"}, {"lib", "Медиатека", "library"}, {"settings", "Настройки", "gear"}};
     void buildTabs() {
         tabs = Ui.row(Gravity.CENTER);
-        tabs.setBackgroundColor(Ui.NAV);
-        appBox.addView(tabs, new LinearLayout.LayoutParams(Ui.MATCH, Ui.dp(62)));
+        if (sideBox != null) { buildSide(); return; }
+        switch (Ui.NAV_MODE) {
+            case "top": {   // Holo: tabs under the status bar
+                tabs.setBackgroundColor(0xFF0B0B0B);
+                appBox.addView(tabs, 0, new LinearLayout.LayoutParams(Ui.MATCH, Ui.dp(50)));
+                break;
+            }
+            case "float": {   // Liquid Glass: a floating capsule
+                tabs.setBackground(glassCapsule()); tabs.setPadding(Ui.dp(6), 0, Ui.dp(6), 0);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.MATCH, Ui.dp(64)); lp.setMargins(Ui.dp(18), Ui.dp(2), Ui.dp(18), Ui.dp(10));
+                appBox.addView(tabs, lp);
+                break;
+            }
+            case "taskbar": {   // Windows 7: a dark glass taskbar with a light top edge
+                GradientDrawable bar = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xE6324A63, 0xF0142436, 0xFA0A1622});
+                View edge = new View(this); edge.setBackgroundColor(0x88B9DCFF);
+                LinearLayout wrap = Ui.col(); wrap.addView(edge, new LinearLayout.LayoutParams(Ui.MATCH, 1)); wrap.addView(tabs, new LinearLayout.LayoutParams(Ui.MATCH, Ui.dp(56))); wrap.setBackground(bar);
+                tabs.setPadding(Ui.dp(8), 0, Ui.dp(8), 0);
+                appBox.addView(wrap, new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
+                break;
+            }
+            default:
+                tabs.setBackgroundColor(Ui.NAV);
+                appBox.addView(tabs, new LinearLayout.LayoutParams(Ui.MATCH, Ui.dp(62)));
+        }
         paintTabs();
+    }
+    static android.graphics.drawable.Drawable glassCapsule() {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x40FFFFFF, 0x1FFFFFFF});
+        g.setCornerRadius(Ui.dp(32)); g.setStroke(Ui.dp(1), 0x4DFFFFFF);
+        return g;
+    }
+    void paintTabsAlt() {
+        boolean top = "top".equals(Ui.NAV_MODE);
+        for (String[] t : TABS) {
+            final String id = t[0]; boolean on = id.equals(tab);
+            FrameLayout b = new FrameLayout(this);
+            if (top) {   // Holo: caps text, a thick accent line under the open tab
+                TextView l = Ui.line(t[1].toUpperCase(), 12.5f, on ? Ui.TEXT : Ui.MUTED, true); l.setGravity(Gravity.CENTER); l.setLetterSpacing(0.03f);
+                b.addView(l, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+                View u = new View(this); u.setBackgroundColor(on ? Ui.ACCENT : 0x33FFFFFF);
+                b.addView(u, new FrameLayout.LayoutParams(Ui.MATCH, Ui.dp(on ? 4 : 1), Gravity.BOTTOM));
+                b.setBackground(Ui.ripple(null, false));
+            } else {     // Windows 7: icons on the taskbar, the open one in a glossy button
+                FrameLayout ib = new FrameLayout(this);
+                if (on) ib.setBackground(Ui.button(false, 0));
+                ib.addView(Ui.icon(t[2], 26, on ? Color.WHITE : 0xDDE3F1FF), new FrameLayout.LayoutParams(Ui.dp(26), Ui.dp(26), Gravity.CENTER));
+                b.addView(ib, new FrameLayout.LayoutParams(Ui.dp(64), Ui.dp(46), Gravity.CENTER));
+                b.setContentDescription(t[1]);
+            }
+            Ui.clickable(b, () -> { if (id.equals(tab) && stack.size() > 1) { while (stack.size() > 1) stack.remove(stack.size() - 1); showTop(); } else showTab(id); });
+            tabs.addView(b, new LinearLayout.LayoutParams(0, Ui.MATCH, 1));
+        }
+    }
+    /** Landscape "like on Windows": the app's name and the pages as a list on the left. */
+    void buildSide() { paintSide(); }
+    void paintSide() {
+        sideBox.removeAllViews();
+        LinearLayout brand = Ui.row(Gravity.CENTER_VERTICAL); brand.setPadding(Ui.dp(8), Ui.dp(4), 0, Ui.dp(18));
+        brand.addView(Ui.icon("play", 22, Ui.ACCENT));
+        TextView bt = Ui.line("YouPlay", 19, Ui.TEXT, true); bt.setTypeface(Ui.headFace()); bt.setPadding(Ui.dp(8), 0, 0, 0); brand.addView(bt);
+        sideBox.addView(brand);
+        for (String[] t : TABS) {
+            final String id = t[0]; boolean on = id.equals(tab);
+            LinearLayout r = Ui.row(Gravity.CENTER_VERTICAL); r.setPadding(Ui.dp(12), 0, Ui.dp(8), 0);
+            r.setBackground(Ui.ripple(on ? (Ui.aero() ? Ui.button(false, 0) : Ui.round(Ui.alpha(Ui.ACCENT == 0xFFFFFFFF ? 0xFFFFFFFF : Ui.ACCENT, 0x2E), Ui.RC + 2)) : null, true));
+            r.addView(Ui.icon(t[2], 22, on ? (Ui.ACCENT == 0xFFFFFFFF ? Ui.TEXT : Ui.ACCENT) : Ui.MUTED));
+            TextView l = Ui.line(t[1], 15, on ? Ui.TEXT : Ui.MUTED, on); l.setPadding(Ui.dp(14), 0, 0, 0); r.addView(l, Ui.lpw(1));
+            Ui.clickable(r, () -> { if (id.equals(tab) && stack.size() > 1) { while (stack.size() > 1) stack.remove(stack.size() - 1); showTop(); } else showTab(id); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.MATCH, Ui.dp(46)); lp.bottomMargin = Ui.dp(4);
+            sideBox.addView(r, lp);
+        }
+    }
+    /** Landscape player like on Windows: cover and controls on the left, lyrics on the right. */
+    void landNP() {
+        landscapeNP = true;
+        View top = npTop, fit = npFlip, body = (View) npSeek.getParent();
+        npPage.removeAllViews();
+        npPage.setOrientation(LinearLayout.HORIZONTAL);
+        // like the desktop player: a big cover on the left, the controls in the middle, the lyrics on the right
+        ((View) fit).setPadding(Ui.dp(22), insetTop + Ui.dp(14), Ui.dp(6), Ui.dp(14));
+        npPage.addView(fit, new LinearLayout.LayoutParams(0, Ui.MATCH, 0.9f));
+        LinearLayout mid = Ui.col();
+        mid.addView(top); mid.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1)); mid.addView(body); mid.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 0.4f));
+        npPage.addView(mid, new LinearLayout.LayoutParams(0, Ui.MATCH, 1.2f));
+        ((ViewGroup) lyCard.getParent()).removeView(lyCard);
+        lyCard.setVisibility(View.VISIBLE);
+        lyFrame.setLayoutParams(new LinearLayout.LayoutParams(Ui.MATCH, 0, 1));
+        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(0, Ui.MATCH, 0.95f); rl.setMargins(Ui.dp(8), insetTop + Ui.dp(14), Ui.dp(18), Ui.dp(4));
+        npPage.addView(lyCard, rl);
+        nextCard.setVisibility(View.GONE);
     }
     void paintTabs() {
         tabs.removeAllViews();
+        if (sideBox != null) { paintSide(); return; }
+        if ("top".equals(Ui.NAV_MODE) || "taskbar".equals(Ui.NAV_MODE)) { paintTabsAlt(); return; }
         for (String[] t : TABS) {
             final String id = t[0]; boolean on = id.equals(tab);
             LinearLayout b = Ui.col(); b.setGravity(Gravity.CENTER);
@@ -217,17 +325,30 @@ public class MainActivity extends Activity implements Player.View {
     ScrollView scroll(View inner) { ScrollView s = new ScrollView(this); s.setVerticalScrollBarEnabled(false); s.setOverScrollMode(View.OVER_SCROLL_NEVER); s.addView(inner); return s; }
     View header(String title, View right) {
         LinearLayout r = Ui.row(Gravity.CENTER_VERTICAL); r.setPadding(0, Ui.dp(8), 0, Ui.dp(16));
-        TextView t = Ui.line(title, 26, Ui.TEXT, true); t.setLetterSpacing(-0.02f);
+        TextView t = Ui.line(title, Ui.holo() ? 30 : Ui.glass() ? 30 : 26, Ui.TEXT, true); t.setLetterSpacing(Ui.holo() ? 0f : -0.02f); t.setTypeface(Ui.headFace());
+        if (Ui.aero()) t.setShadowLayer(Ui.dp(8), 0, 0, 0xCC9FD8FF);   // the soft glow of Aero captions
         r.addView(t, Ui.lpw(1));
         if (right != null) r.addView(right);
         return r;
     }
-    View sectionTitle(String s) { TextView t = Ui.line(s, 21, Ui.TEXT, true); t.setLetterSpacing(-0.01f); t.setPadding(0, Ui.dp(22), 0, Ui.dp(12)); return t; }
+    View sectionTitle(String s) { return themedTitle(s, 21, Ui.dp(22)); }
+    /** Holo: small caps in the accent colour over a thin line; others: a bold heading. */
+    View themedTitle(String s, float sp, int top) {
+        if (Ui.holo()) {
+            LinearLayout c = Ui.col(); c.setPadding(0, top, 0, Ui.dp(10));
+            TextView t = Ui.line(s.toUpperCase(), 13.5f, Ui.ACCENT, true); t.setLetterSpacing(0.04f); t.setPadding(Ui.dp(2), 0, 0, Ui.dp(6)); c.addView(t);
+            View line = new View(this); line.setBackgroundColor(Ui.alpha(Ui.ACCENT, 0x99)); c.addView(line, new LinearLayout.LayoutParams(Ui.MATCH, Ui.dp(1)));
+            return c;
+        }
+        TextView t = Ui.line(s, sp, Ui.TEXT, true); t.setLetterSpacing(-0.01f); t.setPadding(Ui.dp(2), top, 0, Ui.dp(12)); t.setTypeface(Ui.headFace());
+        if (Ui.aero()) { t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp - 1); t.setShadowLayer(Ui.dp(6), 0, 0, 0x999FD8FF); }
+        return t;
+    }
     View note(String s) { TextView t = Ui.text(s, 14, Ui.MUTED, false); t.setGravity(Gravity.CENTER); t.setPadding(Ui.dp(12), Ui.dp(28), Ui.dp(12), Ui.dp(28)); t.setLineSpacing(0, 1.25f); return t; }
     View banner(String icon, String title, String sub, String btn, Runnable onClick) {
         LinearLayout b = Ui.row(Gravity.CENTER_VERTICAL);
         b.setPadding(Ui.dp(14), Ui.dp(12), Ui.dp(12), Ui.dp(12));
-        b.setBackground(Ui.round(Ui.SURF, Ui.RC + 4));
+        b.setBackground(Ui.card(Ui.RC + 4));
         b.addView(Ui.icon(icon, 24, Ui.ACCENT));
         LinearLayout t = Ui.col(); t.setPadding(Ui.dp(12), 0, Ui.dp(10), 0);
         t.addView(Ui.text(title, 14.5f, Ui.TEXT, true)); TextView s = Ui.text(sub, 12.5f, Ui.MUTED, false); s.setPadding(0, Ui.dp(3), 0, 0); t.addView(s);
@@ -782,13 +903,13 @@ public class MainActivity extends Activity implements Player.View {
     }
     EditText field(String value) {
         EditText e = new EditText(this); e.setText(value == null ? "" : value); e.setSingleLine(true); e.setTextColor(Ui.TEXT); e.setHintTextColor(Ui.FAINT); e.setTextSize(16);
-        e.setBackground(Ui.round(Ui.S2, Ui.RC + 4)); e.setPadding(Ui.dp(14), 0, Ui.dp(14), 0);
+        e.setBackground(Ui.card(Ui.RC + 4)); e.setPadding(Ui.dp(14), 0, Ui.dp(14), 0);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.MATCH, Ui.dp(52)); lp.topMargin = Ui.dp(14); lp.bottomMargin = Ui.dp(14); e.setLayoutParams(lp);
         return e;
     }
     View pick(String art, String icon, int iconColor, String title, String sub, boolean check, Runnable r) {
         LinearLayout b = Ui.row(Gravity.CENTER_VERTICAL); b.setPadding(Ui.dp(10), Ui.dp(8), Ui.dp(12), Ui.dp(8));
-        b.setBackground(Ui.ripple(Ui.round(Ui.S2, Ui.RC + 4), true));
+        b.setBackground(Ui.ripple(Ui.card(Ui.RC + 4), true));
         FrameLayout pc = new FrameLayout(this); pc.setBackground(Ui.round(Ui.S3, Ui.RCOVER)); Ui.clip(pc, Ui.RCOVER);
         if (art != null && !art.isEmpty()) { ImageView img = Ui.cover(0, Ui.RCOVER); pc.addView(img, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH)); Ui.load(img, art, Ui.dp(88)); }
         else pc.addView(Ui.icon(icon, 22, iconColor), new FrameLayout.LayoutParams(Ui.dp(22), Ui.dp(22), Gravity.CENTER));
@@ -1021,14 +1142,23 @@ public class MainActivity extends Activity implements Player.View {
         for (final String[] th : Ui.THEMES) {
             boolean on = th[0].equals(Ui.THEME);
             LinearLayout card = Ui.col(); card.setPadding(Ui.dp(10), Ui.dp(10), Ui.dp(10), Ui.dp(12));
-            GradientDrawable cb = Ui.round(Ui.previewBg(th[0]), 14); cb.setStroke(Ui.dp(on ? 2 : 1), on ? Ui.ACCENT : 0x33FFFFFF); card.setBackground(Ui.ripple(cb, true));
-            // a tiny picture of the theme: a cover, two lines and a play button in its colours
-            int acc = th[0].equals(Ui.THEME) ? Ui.ACCENT : Ui.defaultAccent(th[0]);
+            String id = th[0];
+            GradientDrawable cb = "glass".equals(id) ? new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF5B3F7A, 0xFF2B2F45, 0xFF101320})
+                : "aero".equals(id) ? new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF2E7DB8, 0xFF16466E, 0xFF0A2440}) : new GradientDrawable();
+            if (!"glass".equals(id) && !"aero".equals(id)) cb.setColor(Ui.previewBg(id));
+            cb.setCornerRadius(Ui.dp(14)); cb.setStroke(Ui.dp(on ? 2 : 1), on ? Ui.ACCENT : 0x33FFFFFF); card.setBackground(Ui.ripple(cb, true));
+            // a tiny picture of the theme: a cover, two lines and a play button in its colours and shapes
+            int acc = id.equals(Ui.THEME) ? Ui.ACCENT : Ui.defaultAccent(id);
             FrameLayout pv = new FrameLayout(this);
-            View cov = new View(this); cov.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{acc, Ui.shade(acc, 0.25f, 0.3f, 1f)}));
-            Ui.clip(cov, "spotify".equals(th[0]) ? 3 : "classic".equals(th[0]) ? 10 : 6);
+            View cov = new View(this);
+            if ("glass".equals(id)) { GradientDrawable gg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x55FFFFFF, 0x1AFFFFFF}); gg.setCornerRadius(Ui.dp(14)); gg.setStroke(Ui.dp(1), 0x66FFFFFF); cov.setBackground(gg); }
+            else if ("aero".equals(id)) { GradientDrawable gg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x88FFFFFF, 0x22FFFFFF}); gg.setCornerRadius(Ui.dp(4)); gg.setStroke(Ui.dp(1), 0xAAFFFFFF); cov.setBackground(gg); }
+            else cov.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{acc, Ui.shade(acc, 0.25f, 0.3f, 1f)}));
+            Ui.clip(cov, "spotify".equals(id) ? 3 : "classic".equals(id) ? 10 : "glass".equals(id) ? 14 : "holo".equals(id) ? 0 : "aero".equals(id) ? 4 : 6);
             pv.addView(cov, new FrameLayout.LayoutParams(Ui.dp(116), Ui.dp(64)));
-            View dot = new View(this); dot.setBackground(oval(acc));
+            if ("holo".equals(id)) { View hl = new View(this); hl.setBackgroundColor(acc); pv.addView(hl, new FrameLayout.LayoutParams(Ui.dp(40), Ui.dp(3))); }
+            View dot = new View(this);
+            if ("aero".equals(id)) { GradientDrawable o = oval(0xFF2A8BE0); o.setStroke(Ui.dp(1), Color.WHITE); dot.setBackground(o); } else dot.setBackground(oval(acc));
             FrameLayout.LayoutParams dl = new FrameLayout.LayoutParams(Ui.dp(20), Ui.dp(20), Gravity.BOTTOM | Gravity.END); pv.addView(dot, dl);
             View l1 = new View(this); l1.setBackground(Ui.round(0xCCFFFFFF, 2)); FrameLayout.LayoutParams p1 = new FrameLayout.LayoutParams(Ui.dp(70), Ui.dp(6), Gravity.BOTTOM); p1.bottomMargin = Ui.dp(12); pv.addView(l1, p1);
             View l2 = new View(this); l2.setBackground(Ui.round(0x66FFFFFF, 2)); FrameLayout.LayoutParams p2 = new FrameLayout.LayoutParams(Ui.dp(46), Ui.dp(5), Gravity.BOTTOM); p2.bottomMargin = Ui.dp(2); pv.addView(l2, p2);
@@ -1068,21 +1198,29 @@ public class MainActivity extends Activity implements Player.View {
         final boolean bg = backgroundAllowed();
         c.addView(accRow("phone", bg ? Ui.LOCAL : Ui.MUTED, "Работа в фоне", bg ? "✓ Экономия батареи не мешает музыке" : "Экономия батареи может останавливать музыку при выключенном экране", bg ? null : "Разрешить", () -> askBattery(true)));
         c.addView(toggle("adblock", true, "Блокировка рекламы", "Реклама в YouTube Music не показывается и не звучит", () -> engine.adblock = prefs.getBoolean("adblock", true)));
+        c.addView(setTitle("Текст песни"));
+        c.addView(toggle("lyWords", true, "Подсветка по словам", "Слова загораются по мере пения, как в караоке; выключите — будет гореть вся строка", () -> lyLast = -2));
+        c.addView(setTitle("Бета-функции"));
+        TextView bn = Ui.text("Как на компьютере. Могут работать не на всех телефонах — если что-то не так, просто выключите.", 12.5f, Ui.MUTED, false); bn.setPadding(Ui.dp(4), 0, Ui.dp(4), Ui.dp(10)); c.addView(bn);
+        boolean eqOn = prefs.getBoolean("eqOn", false);
+        c.addView(accRow("eq", eqOn ? Ui.ACCENT : Ui.MUTED, "Эквалайзер", eqOn ? "Включён · " + prefs.getString("eqPreset", "Ровно") : "10 полос и пресеты, как на ПК", "Открыть", this::openEqualizer));
+        c.addView(toggle("clipBg", false, "Видео на фоне плеера", "Клип трека беззвучно играет за обложкой, если он есть на YouTube. Расходует больше трафика и батареи", this::checkClip));
+        c.addView(toggle("desktopLand", false, "Как на Windows при повороте", "Поверните телефон горизонтально — плеер откроется в две колонки с текстом справа, а меню станет боковым", this::applyOrientation));
         c.addView(setTitle("Не предлагать"));
         final int nd = jarr("disliked").length();
         c.addView(accRow("broken", Ui.MUTED, "Скрытые треки", nd == 0 ? "Пока нет" : nd + " тр. — YouPlay их пропускает", nd > 0 ? "Очистить" : null, () -> { prefs.edit().putString("disliked", "[]").apply(); showTab("settings"); toast("Список очищен"); }));
         c.addView(setTitle("Приложение"));
         updLine = Ui.text(updText(), 13.5f, Ui.MUTED, false);
-        LinearLayout ur = Ui.row(Gravity.CENTER_VERTICAL); ur.setPadding(Ui.dp(14), Ui.dp(12), Ui.dp(12), Ui.dp(12)); ur.setBackground(Ui.round(Ui.SURF, Ui.RC + 4));
+        LinearLayout ur = Ui.row(Gravity.CENTER_VERTICAL); ur.setPadding(Ui.dp(14), Ui.dp(12), Ui.dp(12), Ui.dp(12)); ur.setBackground(Ui.card(Ui.RC + 4));
         LinearLayout ut = Ui.col(); ut.addView(Ui.text("YouPlay " + BuildConfig.VERSION, 15, Ui.TEXT, true)); updLine.setPadding(0, Ui.dp(4), 0, 0); ut.addView(updLine);
         ur.addView(ut, Ui.lpw(1));
         ur.addView(Ui.pill("Проверить", false, () -> { updState = "checking"; paintUpd(); Ui.pool.execute(this::checkUpdate); }));
         c.addView(ur);
         return scroll(c);
     }
-    View setTitle(String s) { TextView t = Ui.line(s, 19, Ui.TEXT, true); t.setPadding(Ui.dp(2), Ui.dp(26), 0, Ui.dp(12)); return t; }
+    View setTitle(String s) { return themedTitle(s, 19, Ui.dp(26)); }
     View accRow(String icon, int iconColor, String title, String sub, String btn, Runnable r) {
-        LinearLayout b = Ui.row(Gravity.CENTER_VERTICAL); b.setPadding(Ui.dp(14), Ui.dp(12), Ui.dp(12), Ui.dp(12)); b.setBackground(Ui.round(Ui.SURF, Ui.RC + 4));
+        LinearLayout b = Ui.row(Gravity.CENTER_VERTICAL); b.setPadding(Ui.dp(14), Ui.dp(12), Ui.dp(12), Ui.dp(12)); b.setBackground(Ui.card(Ui.RC + 4));
         b.addView(Ui.icon(icon, 26, iconColor));
         LinearLayout t = Ui.col(); t.setPadding(Ui.dp(14), 0, Ui.dp(8), 0);
         t.addView(Ui.text(title, 15, Ui.TEXT, true)); TextView s = Ui.text(sub, 13, sub.startsWith("✓") ? Ui.LOCAL : Ui.MUTED, false); s.setPadding(0, Ui.dp(4), 0, 0); t.addView(s);
@@ -1093,7 +1231,7 @@ public class MainActivity extends Activity implements Player.View {
     }
     View toggle(final String key, boolean def, String title, String sub, final Runnable after) {
         final boolean[] on = {prefs.getBoolean(key, def)};
-        LinearLayout b = Ui.row(Gravity.CENTER_VERTICAL); b.setPadding(Ui.dp(14), Ui.dp(12), Ui.dp(14), Ui.dp(12)); b.setBackground(Ui.ripple(Ui.round(Ui.SURF, Ui.RC + 4), true));
+        LinearLayout b = Ui.row(Gravity.CENTER_VERTICAL); b.setPadding(Ui.dp(14), Ui.dp(12), Ui.dp(14), Ui.dp(12)); b.setBackground(Ui.ripple(Ui.card(Ui.RC + 4), true));
         LinearLayout t = Ui.col(); t.addView(Ui.text(title, 15, Ui.TEXT, true)); TextView s = Ui.text(sub, 12.5f, Ui.MUTED, false); s.setPadding(0, Ui.dp(4), 0, 0); t.addView(s);
         b.addView(t, Ui.lpw(1));
         final FrameLayout sw = new FrameLayout(this);
@@ -1115,20 +1253,57 @@ public class MainActivity extends Activity implements Player.View {
     // ═════════ sign-in ═════════
     void googleLogin() { loginDialog("https://accounts.google.com/ServiceLogin?service=youtube&continue=" + Uri.encode("https://www.youtube.com/signin?action_handle_signin=true&app=desktop&next=https%3A%2F%2Fmusic.youtube.com%2F"), "google"); }
     void scLoginDialog() { loginDialog("https://soundcloud.com/signin", "sc"); }
-    void loginDialog(String url, final String service) {
-        final WebView w = new WebView(this);
+    /** A sign-in page: Google refuses embedded browsers ("; wv" in the user agent) and SoundCloud opens "Continue with Google" in a pop-up window. */
+    static void loginSetup(WebView w) {
         Engine.setup(w); w.setBackgroundColor(Color.WHITE);
+        WebSettings s = w.getSettings();
+        s.setSupportMultipleWindows(true); s.setJavaScriptCanOpenWindowsAutomatically(true);
+        s.setUserAgentString(s.getUserAgentString().replace("; wv", "").replaceAll(" Version/\\d+(\\.\\d+)*", ""));
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, true);
-        final Dialog d = new Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar);
-        d.setContentView(w);
+    }
+    void loginDialog(String url, final String service) {
+        final FrameLayout box = new FrameLayout(this); box.setBackgroundColor(Color.WHITE);
+        final WebView w = new WebView(this);
+        loginSetup(w);
+        box.addView(w, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+        final Dialog d = new Dialog(this, android.R.style.Theme_DeviceDefault_Light_NoActionBar);
+        d.setContentView(box);
         final boolean[] ok = {false};
-        w.setWebViewClient(new WebViewClient() {
+        final List<WebView> pops = new ArrayList<>();
+        final WebChromeClient chrome = new WebChromeClient() {
+            @Override public boolean onCreateWindow(WebView v, boolean dialog, boolean user, android.os.Message msg) {
+                final WebView pop = new WebView(MainActivity.this);
+                loginSetup(pop);
+                pop.setWebViewClient(new SafeClient());   // stays inside the pop-up, never an outside browser
+                pop.setWebChromeClient(this);
+                box.addView(pop, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH)); pops.add(pop);
+                ((WebView.WebViewTransport) msg.obj).setWebView(pop); msg.sendToTarget();
+                return true;
+            }
+            @Override public void onCloseWindow(WebView v) { pops.remove(v); box.removeView(v); v.destroy(); }
+        };
+        w.setWebChromeClient(chrome);
+        final Runnable[] poll = new Runnable[1];
+        final Runnable check = () -> {
+            if (ok[0] || !d.isShowing()) return;
+            if ("sc".equals(service)) { String ck = CookieManager.getInstance().getCookie("https://soundcloud.com"); if (ck != null && ck.contains("oauth_token=")) { ok[0] = true; d.dismiss(); } }
+        };
+        poll[0] = () -> { check.run(); if (!ok[0] && d.isShowing()) Ui.main.postDelayed(poll[0], 1000); };
+        w.setWebViewClient(new SafeClient() {
             @Override public void onPageFinished(WebView v, String u) {
                 if ("google".equals(service) && u.startsWith(Engine.YTM)) { ok[0] = true; d.dismiss(); }
-                if ("sc".equals(service)) { String ck = CookieManager.getInstance().getCookie("https://soundcloud.com"); if (u.startsWith("https://soundcloud.com/") && !u.contains("/signin") && ck != null && ck.contains("oauth_token=")) { ok[0] = true; d.dismiss(); } }
+                check.run();
             }
         });
+        d.setOnKeyListener((dd, code, e) -> {
+            if (code != android.view.KeyEvent.KEYCODE_BACK || e.getAction() != android.view.KeyEvent.ACTION_UP) return code == android.view.KeyEvent.KEYCODE_BACK;
+            if (!pops.isEmpty()) { WebView p = pops.get(pops.size() - 1); if (p.canGoBack()) p.goBack(); else chrome.onCloseWindow(p); }
+            else if (w.canGoBack()) w.goBack(); else d.dismiss();
+            return true;
+        });
         d.setOnDismissListener(x -> {
+            Ui.main.removeCallbacks(poll[0]);
+            for (WebView p : new ArrayList<>(pops)) { box.removeView(p); p.destroy(); }
             CookieManager.getInstance().flush(); w.destroy();
             if (!ok[0]) { toast("Вход отменён"); return; }
             if ("google".equals(service)) { toast("Вы вошли в Google"); engineReady = false; engine.ready = false; engine.yt.loadUrl(Engine.YTM); prefs.edit().remove("likes").apply(); }
@@ -1137,6 +1312,7 @@ public class MainActivity extends Activity implements Player.View {
         });
         d.show();
         w.loadUrl(url);
+        if ("sc".equals(service)) Ui.main.postDelayed(poll[0], 2000);
     }
     void scLogout() {
         CookieManager cm = CookieManager.getInstance();
@@ -1175,10 +1351,10 @@ public class MainActivity extends Activity implements Player.View {
             else if (e.getAction() == MotionEvent.ACTION_UP && y0[0] >= 0 && y0[0] - e.getRawY() > Ui.dp(40)) { y0[0] = -1; openNP(); return true; }
             return false;
         });
-        FrameLayout.LayoutParams ml = new FrameLayout.LayoutParams(Ui.MATCH, Ui.dp(58)); ml.setMargins(Ui.dp(8), Ui.dp(2), Ui.dp(8), Ui.dp(4));
+        FrameLayout.LayoutParams ml = new FrameLayout.LayoutParams(Ui.MATCH, Ui.dp(58)); int side = "float".equals(Ui.NAV_MODE) && sideBox == null ? Ui.dp(18) : Ui.dp(8); ml.setMargins(side, Ui.dp(2), side, Ui.dp(4));
         miniWrap.addView(miniCard, ml);
         miniWrap.setVisibility(P.cur == null ? View.GONE : View.VISIBLE);
-        appBox.addView(miniWrap, new LinearLayout.LayoutParams(Ui.MATCH, Ui.dp(64)));
+        mainCol.addView(miniWrap, new LinearLayout.LayoutParams(Ui.MATCH, Ui.dp(64)));
         paintColors();
     }
     void playList(List<Track> l, int i, String name) {
@@ -1189,11 +1365,37 @@ public class MainActivity extends Activity implements Player.View {
 
     // ═════════ Now Playing ═════════
     boolean npOpen = false;
+    /** The strip under the gesture bar: see-through over the player and the floating menu, the menu colour otherwise. */
+    void navColor(boolean player) { getWindow().setNavigationBarColor(player || "float".equals(Ui.NAV_MODE) || land() ? Color.TRANSPARENT : "taskbar".equals(Ui.NAV_MODE) ? 0xFF0A1622 : Ui.NAV); }
     ImageView npBg, npArt; TextView npTitle, npArtist, npSrc, npCur, npDur, npBadge; FrameLayout npPlay, npLike, npDislike, npShuffle, npRepeat;
     SeekBar npSeek; boolean seeking = false; LinearLayout npTop, npPage, lyCard, nextCard, npNext, lyList, qBox, lyHead; View npShade, npEnd; ScrollView npScroll;
     FrameLayout lyFrame, lyFull, lyFullFrame; ListView qList; TextView lyFullTitle, lyFullArtist;
     void buildNowPlaying() {
-        npBox = new FrameLayout(this); npBox.setBackgroundColor(Ui.BG); npBox.setClickable(true);
+        // swipe down anywhere on the player (while it is scrolled to the top) to close it
+        npBox = new FrameLayout(this) {
+            float x0, y0, ty0; boolean pull; final int slop = Ui.dp(14);
+            boolean canPull() { return npScroll != null && npScroll.getScrollY() == 0 && lyFull.getVisibility() != View.VISIBLE && qBox.getVisibility() != View.VISIBLE && !seeking && !landscapeNP; }
+            @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN: x0 = e.getRawX(); y0 = e.getRawY(); pull = false; break;
+                    case MotionEvent.ACTION_MOVE: { float dy = e.getRawY() - y0, dx = Math.abs(e.getRawX() - x0); if (canPull() && dy > slop && dy > dx * 1.4f) { pull = true; ty0 = dy; return true; } break; }
+                }
+                return false;
+            }
+            @Override public boolean onTouchEvent(MotionEvent e) {
+                if (!pull) return super.onTouchEvent(e);
+                float dy = e.getRawY() - y0 - ty0;
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_MOVE: setTranslationY(Math.max(0, dy)); return true;
+                    case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL:
+                        pull = false;
+                        if (getTranslationY() > Ui.dp(110)) closeNP(); else animate().translationY(0).setDuration(180).start();
+                        return true;
+                }
+                return true;
+            }
+        };
+        npBox.setBackgroundColor(Ui.BG); npBox.setClickable(true);
         npBg = new ImageView(this); npBg.setScaleType(ImageView.ScaleType.CENTER_CROP); npBg.setAlpha(0.6f);
         if (Build.VERSION.SDK_INT >= 31) npBg.setRenderEffect(RenderEffect.createBlurEffect(Ui.dp(70), Ui.dp(70), Shader.TileMode.CLAMP));
         npBg.setVisibility(Ui.BLUR_NP ? View.VISIBLE : View.GONE);
@@ -1222,6 +1424,17 @@ public class MainActivity extends Activity implements Player.View {
         Fit fit = new Fit(this); fit.setPadding(Ui.dp(24), Ui.dp(18), Ui.dp(24), Ui.dp(18));
         npArt = Ui.cover(0, Ui.RCOVER + 2); npArt.setElevation(Ui.dp(14));
         fit.addView(npArt);
+        // the back of the cover: what the track is (tap the cover to flip it, like on Windows)
+        npBack = new FrameLayout(this); npBack.setElevation(Ui.dp(14));
+        // opaque under the glass: a see-through view with elevation shows its own shadow through itself
+        npBack.setBackground(Ui.glass() || Ui.aero() ? new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{Ui.round(Ui.shade(dom, 0.22f, 0.3f, 0.45f), Ui.aero() ? Math.min(Ui.RCOVER + 2, 6) : Ui.RCOVER + 2), Ui.card(Ui.RCOVER + 2)}) : Ui.round(Ui.shade(dom, 0.22f, 0.3f, 0.6f), Ui.RCOVER + 2));
+        Ui.clip(npBack, Ui.RCOVER + 2);
+        npBackBody = Ui.col(); npBackBody.setPadding(Ui.dp(20), Ui.dp(18), Ui.dp(20), Ui.dp(18));
+        npBack.addView(npBackBody);
+        npBack.setVisibility(View.GONE);
+        fit.addView(npBack);
+        npFlip = fit;
+        fit.setOnTouchListener(coverGestures);
         npPage.addView(fit, new LinearLayout.LayoutParams(Ui.MATCH, 0, 1));
         LinearLayout body = Ui.col(); body.setPadding(Ui.dp(24), 0, Ui.dp(24), 0);
         LinearLayout meta = Ui.row(Gravity.CENTER_VERTICAL);
@@ -1241,10 +1454,11 @@ public class MainActivity extends Activity implements Player.View {
         android.graphics.drawable.LayerDrawable track = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{trBg, new android.graphics.drawable.ClipDrawable(trFg, Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL)});
         track.setId(0, android.R.id.background); track.setId(1, android.R.id.progress);
         npSeek.setProgressDrawable(track);
-        npSeek.setProgressTintList(ColorStateList.valueOf(Ui.TEXT));
+        int seekCol = Ui.holo() || Ui.aero() ? Ui.ACCENT : Ui.TEXT;
+        npSeek.setProgressTintList(ColorStateList.valueOf(seekCol));
         if (Build.VERSION.SDK_INT >= 29) { npSeek.setMinHeight(Ui.dp(4)); npSeek.setMaxHeight(Ui.dp(4)); }
-        GradientDrawable thumb = oval(Ui.TEXT); thumb.setSize(Ui.dp(14), Ui.dp(14)); npSeek.setThumb(thumb);
-        npSeek.setThumbOffset(Ui.dp(7));
+        GradientDrawable thumb = oval(seekCol); thumb.setSize(Ui.dp(Ui.holo() ? 18 : 14), Ui.dp(Ui.holo() ? 18 : 14)); if (Ui.holo()) thumb.setStroke(Ui.dp(5), Ui.alpha(Ui.ACCENT, 0x55)); if (Ui.aero()) thumb.setStroke(Ui.dp(2), Color.WHITE); npSeek.setThumb(thumb);
+        npSeek.setThumbOffset(Ui.dp(Ui.holo() ? 9 : 7));
         npSeek.setSplitTrack(false);
         npSeek.setPadding(Ui.dp(8), Ui.dp(16), Ui.dp(8), Ui.dp(8));
         body.setClipToPadding(false); body.setClipChildren(false);
@@ -1261,7 +1475,7 @@ public class MainActivity extends Activity implements Player.View {
         body.addView(times);
         LinearLayout ctl = Ui.row(Gravity.CENTER_VERTICAL); ctl.setPadding(0, Ui.dp(12), 0, Ui.dp(6));
         npShuffle = Ui.iconButton("shuffle", 48, 26, Ui.TEXT, 0, () -> { P.shuffle = !P.shuffle; toast(P.shuffle ? "Перемешивание включено" : "Перемешивание выключено"); paintNP(); });
-        npPlay = Ui.iconButton("play", 70, 32, 0xFF000000, Ui.TEXT, () -> P.toggle());
+        npPlay = Ui.iconButton("play", Ui.aero() ? 78 : 70, 32, Ui.playIcon(), Ui.TEXT, () -> P.toggle()); npPlay.setBackground(Ui.ripple(Ui.playOrb(), true)); if (Ui.aero()) npPlay.setElevation(Ui.dp(8));
         npRepeat = Ui.iconButton("repeat", 48, 26, Ui.TEXT, 0, () -> { P.repeat = (P.repeat + 1) % 3; toast(P.repeat == 0 ? "Повтор выключен" : P.repeat == 1 ? "Повтор очереди" : "Повтор трека"); paintNP(); });
         View[] cs = {npShuffle, Ui.iconButton("prev", 60, 38, Ui.TEXT, 0, () -> P.prev()), npPlay, Ui.iconButton("next", 60, 38, Ui.TEXT, 0, () -> P.next(false)), npRepeat};
         for (int i = 0; i < cs.length; i++) { ctl.addView(cs[i]); if (i < cs.length - 1) ctl.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1)); }
@@ -1317,7 +1531,7 @@ public class MainActivity extends Activity implements Player.View {
         lf.addView(lyFullFrame, new LinearLayout.LayoutParams(Ui.MATCH, 0, 1));
         LinearLayout lc = Ui.row(Gravity.CENTER_VERTICAL); lc.setPadding(Ui.dp(16), Ui.dp(4), Ui.dp(16), Ui.dp(10));
         lc.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
-        lyFullPlay = Ui.iconButton("play", 60, 28, 0xFF000000, Color.WHITE, () -> P.toggle());
+        lyFullPlay = Ui.iconButton("play", 60, 28, Ui.playIcon(), Color.WHITE, () -> P.toggle()); lyFullPlay.setBackground(Ui.ripple(Ui.playOrb(), true));
         lc.addView(lyFullPlay);
         lc.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         lf.addView(lc);
@@ -1337,13 +1551,6 @@ public class MainActivity extends Activity implements Player.View {
         qBox.setVisibility(View.GONE);
         npBox.addView(qBox, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
-        final float[] y0 = {-1};
-        npTop.setOnTouchListener((v, e) -> {   // pull the top bar down to close the player
-            if (e.getAction() == MotionEvent.ACTION_DOWN) y0[0] = e.getRawY();
-            else if (e.getAction() == MotionEvent.ACTION_MOVE && y0[0] >= 0) npBox.setTranslationY(Math.max(0, e.getRawY() - y0[0]));
-            else if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL) { if (npBox.getTranslationY() > Ui.dp(120)) closeNP(); else npBox.animate().translationY(0).setDuration(180).start(); y0[0] = -1; }
-            return true;
-        });
         npBox.setVisibility(View.GONE);
         root.addView(npBox, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
         paintColors();
@@ -1352,7 +1559,8 @@ public class MainActivity extends Activity implements Player.View {
     /** Colours that follow the cover: player background, mini player, lyrics card. */
     void paintColors() {
         int deep = Ui.shade(dom, 0.30f, 0.35f, 0.75f), mid = Ui.shade(dom, 0.46f, 0.35f, 0.75f), card = Ui.shade(dom, 0.44f, 0.4f, 0.8f);
-        if (miniCard != null) miniCard.setBackground(Ui.ripple(Ui.round(Ui.BLUR_NP ? Ui.SURF : deep, Ui.RC + 2), true));
+        if (miniCard != null) miniCard.setBackground(Ui.ripple(Ui.glass() ? glassCapsule() : Ui.aero() ? Ui.card(6) : Ui.round(Ui.BLUR_NP ? Ui.SURF : deep, Ui.RC + 2), true));
+        if (appBox != null && Ui.glass()) appBox.setBackground(Ui.appBg(dom));
         if (npShade != null) {
             if (Ui.BLUR_NP) npShade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{Ui.alpha(Ui.BG, 0x55), Ui.alpha(Ui.BG, 0xBB), Ui.alpha(Ui.BG, 0xF0)}));
             else npShade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{mid, deep, Ui.shade(dom, 0.14f, 0.3f, 0.7f), Ui.BG}));
@@ -1363,14 +1571,111 @@ public class MainActivity extends Activity implements Player.View {
     }
     void openNP() {
         if (P.cur == null) return;
-        npOpen = true; npBox.setVisibility(View.VISIBLE);
+        npOpen = true; npBox.setVisibility(View.VISIBLE); navColor(true);
         npScroll.scrollTo(0, 0);
         npBox.setTranslationY(root.getHeight()); npBox.animate().translationY(0).setDuration(280).setInterpolator(new android.view.animation.DecelerateInterpolator(2f)).start();
-        paintNP(); lyLast = -2;
+        paintNP(); lyLast = -2; checkClip();
     }
     void closeNP() {
-        npOpen = false;
-        npBox.animate().translationY(root.getHeight()).setDuration(220).withEndAction(() -> { if (!npOpen) { npBox.setVisibility(View.GONE); lyFull.setVisibility(View.GONE); qBox.setVisibility(View.GONE); moveLyrics(lyFrame, false); } }).start();
+        npOpen = false; stopClip(); clipFor = ""; navColor(false);
+        npBox.animate().translationY(root.getHeight()).setDuration(220).withEndAction(() -> { if (!npOpen) { npBox.setVisibility(View.GONE); lyFull.setVisibility(View.GONE); qBox.setVisibility(View.GONE); moveLyrics(lyFrame, false); unflipNow(); } }).start();
+    }
+
+    // ═════════ cover: tap to flip, swipe left / right for the next / previous track ═════════
+    FrameLayout npBack; LinearLayout npBackBody; Fit npFlip; boolean flipped, flipping, landscapeNP; String backFor = "";
+    final View.OnTouchListener coverGestures = new View.OnTouchListener() {
+        float x0, y0; boolean horiz, moved; android.view.VelocityTracker vt;
+        @Override public boolean onTouch(View v, MotionEvent e) {
+            View face = flipped ? npBack : npArt;
+            float dx = e.getRawX() - x0, dy = e.getRawY() - y0; int slop = Ui.dp(10);
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    x0 = e.getRawX(); y0 = e.getRawY(); horiz = false; moved = false;
+                    if (vt != null) vt.recycle(); vt = android.view.VelocityTracker.obtain(); vt.addMovement(e);
+                    face.animate().cancel();
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (vt != null) vt.addMovement(e);
+                    if (Math.abs(dx) > slop || Math.abs(dy) > slop) moved = true;
+                    if (!horiz && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.2f) { horiz = true; v.getParent().requestDisallowInterceptTouchEvent(true); }
+                    if (horiz) { face.setTranslationX(dx); face.setRotation(dx / 45f); face.setAlpha(Math.max(0.35f, 1 - Math.abs(dx) / (v.getWidth() * 1.3f))); }
+                    return true;
+                case MotionEvent.ACTION_UP: {
+                    float vel = 0; if (vt != null) { vt.addMovement(e); vt.computeCurrentVelocity(1000); vel = vt.getXVelocity(); vt.recycle(); vt = null; }
+                    if (horiz) { if (Math.abs(dx) > v.getWidth() * 0.26f || (Math.abs(vel) > Ui.dp(700) && Math.signum(vel) == Math.signum(dx))) swipeTrack(dx < 0); else springBack(face); }
+                    else if (!moved) flip();
+                    return true;
+                }
+                case MotionEvent.ACTION_CANCEL:
+                    if (vt != null) { vt.recycle(); vt = null; }
+                    springBack(face);
+                    return true;
+            }
+            return false;
+        }
+    };
+    void springBack(View f) { f.animate().translationX(0).rotation(0).alpha(1f).setDuration(200).setInterpolator(new android.view.animation.OvershootInterpolator(1.2f)).start(); }
+    void swipeTrack(final boolean next) {
+        if (P.cur == null) return;
+        final View f = flipped ? npBack : npArt;
+        final float out = (next ? -1 : 1) * npFlip.getWidth() * 1.1f;
+        f.animate().translationX(out).rotation(out / 45f).alpha(0f).setDuration(170).setInterpolator(new android.view.animation.AccelerateInterpolator()).withEndAction(() -> {
+            f.setTranslationX(0); f.setRotation(0); f.setAlpha(1f);
+            unflipNow();
+            if (next) P.next(false); else if (P.i > 0) P.playAt(P.i - 1); else P.seek(0);
+            npArt.setTranslationX(-out * 0.6f); npArt.setAlpha(0f);
+            npArt.animate().translationX(0).alpha(1f).setDuration(240).setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f)).start();
+        }).start();
+    }
+    void flip() {
+        if (flipping || P.cur == null) return;
+        flipping = true;
+        final View from = flipped ? npBack : npArt, to = flipped ? npArt : npBack;
+        float cd = 9000 * Ui.density; from.setCameraDistance(cd); to.setCameraDistance(cd);
+        if (!flipped) fillBack();
+        from.animate().rotationY(90).setDuration(140).setInterpolator(new android.view.animation.AccelerateInterpolator()).withEndAction(() -> {
+            from.setVisibility(View.GONE); from.setRotationY(0);
+            to.setRotationY(-90); to.setVisibility(View.VISIBLE);
+            flipped = !flipped;
+            to.animate().rotationY(0).setDuration(160).setInterpolator(new android.view.animation.DecelerateInterpolator()).withEndAction(() -> flipping = false).start();
+        }).start();
+    }
+    void unflipNow() {
+        if (npBack == null) return;
+        npBack.animate().cancel(); npArt.animate().cancel();
+        npBack.setVisibility(View.GONE); npBack.setRotationY(0); npArt.setVisibility(View.VISIBLE); npArt.setRotationY(0);
+        flipped = false; flipping = false;
+    }
+    void backRow(String k, String v) {
+        if (v == null || v.trim().isEmpty()) return;
+        LinearLayout r = Ui.col(); r.setPadding(0, Ui.dp(10), 0, 0);
+        TextView a = Ui.line(k.toUpperCase(), 10.5f, 0x99FFFFFF, true); a.setLetterSpacing(0.08f); r.addView(a);
+        TextView b = Ui.lines(v, 14.5f, Color.WHITE, false, 3); b.setPadding(0, Ui.dp(3), 0, 0); r.addView(b);
+        npBackBody.addView(r);
+    }
+    void fillBack() {
+        final Track t = P.cur; if (t == null) return;
+        if (t.key().equals(backFor)) return;
+        backFor = t.key();
+        // opaque under the glass: a see-through view with elevation shows its own shadow through itself
+        npBack.setBackground(Ui.glass() || Ui.aero() ? new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{Ui.round(Ui.shade(dom, 0.22f, 0.3f, 0.45f), Ui.aero() ? Math.min(Ui.RCOVER + 2, 6) : Ui.RCOVER + 2), Ui.card(Ui.RCOVER + 2)}) : Ui.round(Ui.shade(dom, 0.22f, 0.3f, 0.6f), Ui.RCOVER + 2));
+        npBackBody.removeAllViews();
+        TextView h = Ui.line("О ТРЕКЕ", 11, 0xB3FFFFFF, true); h.setLetterSpacing(0.12f); npBackBody.addView(h);
+        TextView ti = Ui.lines(t.title, 21, Color.WHITE, true, 3); ti.setPadding(0, Ui.dp(8), 0, 0); npBackBody.addView(ti);
+        TextView ar = Ui.lines(t.artist, 15, 0xCCFFFFFF, false, 2); ar.setPadding(0, Ui.dp(4), 0, Ui.dp(4)); npBackBody.addView(ar);
+        backRow("Альбом", t.album);
+        backRow("Длительность", P.dur > 0 ? Ui.fmt(P.dur) : t.durText);
+        backRow("Источник", "sc".equals(t.src) ? "SoundCloud" : "local".equals(t.src) ? "Файл на телефоне" : "YouTube Music");
+        if ("yt".equals(t.src) && engineReady) {
+            final TextView wait = Ui.text("Ищу авторов…", 12.5f, 0x99FFFFFF, false); wait.setPadding(0, Ui.dp(12), 0, 0); npBackBody.addView(wait);
+            engine.eng("credits", d -> {
+                if (P.cur == null || !t.key().equals(P.cur.key()) || !t.key().equals(backFor)) return;
+                npBackBody.removeView(wait);
+                JSONArray it = d.optJSONArray("items");
+                if (it != null) for (int i = 0; i < it.length() && i < 8; i++) { JSONObject o = it.optJSONObject(i); if (o != null) backRow(o.optString("role"), o.optString("names")); }
+            }, "videoId", t.videoId);
+        }
+        TextView hint = Ui.text("Нажмите — обложка перевернётся обратно", 11.5f, 0x80FFFFFF, false); hint.setPadding(0, Ui.dp(16), 0, 0); npBackBody.addView(hint);
     }
     void openQueue() {
         if (P.cur == null) return;
@@ -1425,8 +1730,8 @@ public class MainActivity extends Activity implements Player.View {
         String b = "sc".equals(t.src) ? "SoundCloud" : "local".equals(t.src) ? "На телефоне" : "YouTube";
         Ui.paintBadge(npBadge, b, Ui.srcColor(t.src));
         npSrc.setText(P.name == null || P.name.isEmpty() ? "Сейчас играет" : P.name);
-        Ui.setIcon(Ui.iconOf(npPlay), P.playing ? "pause" : "play", 0xFF000000);
-        Ui.setIcon(Ui.iconOf(lyFullPlay), P.playing ? "pause" : "play", 0xFF000000);
+        Ui.setIcon(Ui.iconOf(npPlay), P.playing ? "pause" : "play", Ui.playIcon());
+        Ui.setIcon(Ui.iconOf(lyFullPlay), P.playing ? "pause" : "play", Ui.playIcon());
         boolean l = likedNow();
         Ui.setIcon(Ui.iconOf(npLike), l ? "heart" : "heartLine", l ? Ui.ACCENT : Ui.TEXT);
         Ui.setIcon(Ui.iconOf(npDislike), "broken", isDisliked(t) || t.disliked ? Ui.ACCENT : 0xCCFFFFFF);
@@ -1449,7 +1754,7 @@ public class MainActivity extends Activity implements Player.View {
             if (Ui.BLUR_NP) Ui.load(npBg, t.art, Ui.dp(160));
         }
         if (!t.key().equals(lastKey)) {
-            lastKey = t.key();
+            lastKey = t.key(); backFor = ""; if (flipped && !flipping) unflipNow();
             if (!t.title.isEmpty()) {
                 JSONArray r = jarr("recent"), n = new JSONArray(); n.put(t.json());
                 for (int i = 0; i < r.length() && n.length() < 20; i++) if (!Track.from(r.optJSONObject(i), "yt").key().equals(t.key())) n.put(r.optJSONObject(i));
@@ -1459,22 +1764,34 @@ public class MainActivity extends Activity implements Player.View {
         if (!(t.key() + "|" + t.title).equals(lyFor)) { lyFor = t.key() + "|" + t.title; loadLyrics(t); }
         if (!prefs.getBoolean("battAsked", false) && !"local".equals(t.src)) { prefs.edit().putBoolean("battAsked", true).apply(); Ui.main.postDelayed(() -> askBattery(false), 1500); }
         onState();
-        if (npOpen) paintNP(); else paintUpNext();
+        if (npOpen) { paintNP(); checkClip(); } else paintUpNext();
     }
     @Override public void onState() {
         if (P.cur == null) return;
         Ui.setIcon(Ui.iconOf(miniPlay), P.playing ? "pause" : "play", Ui.TEXT);
         boolean l = likedNow();
         Ui.setIcon(Ui.iconOf(miniLike), l ? "heart" : "heartLine", l ? Ui.ACCENT : Ui.TEXT);
-        if (npOpen) { Ui.setIcon(Ui.iconOf(npPlay), P.playing ? "pause" : "play", 0xFF000000); Ui.setIcon(Ui.iconOf(lyFullPlay), P.playing ? "pause" : "play", 0xFF000000); Ui.setIcon(Ui.iconOf(npLike), l ? "heart" : "heartLine", l ? Ui.ACCENT : Ui.TEXT); }
+        if (npOpen) { Ui.setIcon(Ui.iconOf(npPlay), P.playing ? "pause" : "play", Ui.playIcon()); Ui.setIcon(Ui.iconOf(lyFullPlay), P.playing ? "pause" : "play", Ui.playIcon()); Ui.setIcon(Ui.iconOf(npLike), l ? "heart" : "heartLine", l ? Ui.ACCENT : Ui.TEXT); }
         try {
             JSONObject m = new JSONObject(); m.put("title", P.cur.title); m.put("artist", P.cur.artist); m.put("art", P.cur.art.startsWith("http") ? P.cur.art : ""); m.put("playing", P.playing);
-            String s = m.toString(); if (!s.equals(lastMedia)) { lastMedia = s; PlaybackService.update(this, s); }
+            m.put("dur", Math.round(P.dur));
+            String s = m.toString();
+            // the system extrapolates the position itself; send it again only when it drifts (a seek, buffering) or the track/state changes
+            long now = System.currentTimeMillis();
+            double expected = mediaPos + (P.playing && mediaWasPlaying ? (now - mediaAt) / 1000.0 : 0);
+            boolean drift = Math.abs(expected - P.time) > 2.5;
+            if (!s.equals(lastMedia) || drift) {
+                lastMedia = s; mediaPos = P.time; mediaAt = now; mediaWasPlaying = P.playing;
+                m.put("pos", P.time);
+                PlaybackService.update(this, m.toString());
+            }
         } catch (Exception ignored) {}
     }
+    double mediaPos = -99; long mediaAt = 0; boolean mediaWasPlaying = false;
     @Override public void onReady(JSONObject acc) {
         account = acc == null ? new JSONObject() : acc; engineReady = true;
         engine.eng("audioOnly", null, "value", true);
+        applyEq();
         if (homeBody != null && cached("home") == null) engine.eng("home", d -> { if (d.optJSONArray("sections") != null && d.optJSONArray("sections").length() > 0) { prefs.edit().putString("home", d.toString()).apply(); paintHome(d); } });
         if ("settings".equals(tab) && stack.size() == 1) showTab("settings");
     }
@@ -1483,7 +1800,7 @@ public class MainActivity extends Activity implements Player.View {
         if (P.cur != null && miniBar != null) {
             double p = P.dur > 0 ? Math.min(1, P.time / P.dur) : 0;
             miniBar.setScaleX((float) p);
-            if (npOpen && !seeking) { npSeek.setProgress((int) (p * 1000)); npCur.setText(Ui.fmt(P.time)); npDur.setText(Ui.fmt(P.dur)); }
+            if (npOpen && !seeking) { npSeek.setProgress((int) (p * 1000)); npCur.setText(Ui.fmt(P.time)); npDur.setText(Ui.fmt(P.dur)); syncClip(); }
         }
         Ui.main.postDelayed(this, 250);
     } };
@@ -1637,6 +1954,7 @@ public class MainActivity extends Activity implements Player.View {
         if (i < 0) return;
         Line l = ly.get(i);
         if (l.text.isEmpty()) { l.v.setTextColor(Color.WHITE); return; }
+        if (!prefs.getBoolean("lyWords", true)) { if (!"line".equals(lySig)) { lySig = "line"; l.v.setText(l.text); l.v.setTextColor(Color.WHITE); } return; }
         double tw = t + 0.15;
         StringBuilder sig = new StringBuilder();
         int[] state = new int[l.ws.length];
@@ -1651,6 +1969,212 @@ public class MainActivity extends Activity implements Player.View {
         l.v.setTextColor(Color.WHITE);
         l.v.setText(s);
     } };
+
+    // ═════════ equalizer (beta): the same 10 bands and presets as on Windows ═════════
+    static final String[] EQ_BANDS = {"32", "64", "125", "250", "500", "1K", "2K", "4K", "8K", "16K"};
+    static final int[] EQ_HZ = {32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000};
+    static final String[] EQ_NAMES = {"Ровно", "Бас", "Сильный бас", "Вокал", "Рок", "Электроника", "Хип-хоп", "Акустика", "Поп", "Ночью тихо", "Высокие"};
+    static final double[][] EQ_VALS = {
+        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {5, 4.5, 3.5, 2, 0.5, 0, 0, 0, 0, 0}, {8, 7, 5.5, 3, 1, -0.5, -1, -1, -0.5, 0},
+        {-2, -1.5, -0.5, 1, 3, 3.5, 3, 1.5, 0.5, -0.5}, {4.5, 3.5, 2, 0.5, -1, -0.5, 1, 2.5, 3.5, 4}, {5, 4, 1.5, 0, -1.5, 1, 0.5, 1.5, 4, 5},
+        {5.5, 4.5, 2, 3, -0.5, -0.5, 1, 0, 2, 3}, {3, 3, 2.5, 1, 1.5, 1.5, 2.5, 3, 2.5, 1.5}, {-1, -0.5, 0, 2, 3.5, 3.5, 2, 0, -0.5, -1},
+        {2, 1.5, 1, 0, -1, -1.5, -1, 0, 1, 1.5}, {-1, -1, -0.5, 0, 0.5, 1.5, 3, 4.5, 5.5, 6}};
+    double[] eqGains() {
+        double[] g = new double[10];
+        try { JSONArray a = new JSONArray(prefs.getString("eqGains", "[]")); for (int i = 0; i < 10 && i < a.length(); i++) g[i] = a.optDouble(i, 0); } catch (Exception ignored) {}
+        return g;
+    }
+    void saveGains(double[] g) { JSONArray a = new JSONArray(); for (double x : g) { try { a.put(Math.round(x * 10) / 10.0); } catch (Exception ignored) {} } prefs.edit().putString("eqGains", a.toString()).apply(); }
+    android.media.audiofx.Equalizer localEq;
+    /** YouTube Music: Web Audio filters in the hidden page; files: Android's own equalizer on the player's audio session. */
+    void applyEq() {
+        boolean on = prefs.getBoolean("eqOn", false); double[] g = eqGains();
+        StringBuilder arr = new StringBuilder(); for (int i = 0; i < 10; i++) { if (i > 0) arr.append(','); arr.append(g[i]); }
+        if (engine != null && engine.yt != null) engine.yt.evaluateJavascript("window.__ypEq && window.__ypEq(" + on + ",[" + arr + "])", null);
+        applyLocalEq(P.mp, on, g);
+    }
+    void applyLocalEq(android.media.MediaPlayer mp, boolean on, double[] g) {
+        try {
+            if (mp == null) { if (localEq != null) { localEq.release(); localEq = null; } return; }
+            if (localEq == null) localEq = new android.media.audiofx.Equalizer(0, mp.getAudioSessionId());
+            localEq.setEnabled(on);
+            short n = localEq.getNumberOfBands(); short[] range = localEq.getBandLevelRange();
+            for (short b = 0; b < n; b++) {
+                int hz = Math.max(1, localEq.getCenterFreq(b) / 1000); int best = 0;
+                for (int i = 1; i < 10; i++) if (Math.abs(Math.log(EQ_HZ[i]) - Math.log(hz)) < Math.abs(Math.log(EQ_HZ[best]) - Math.log(hz))) best = i;
+                localEq.setBandLevel(b, (short) Math.max(range[0], Math.min(range[1], g[best] * 100)));
+            }
+        } catch (Throwable ignored) {}
+    }
+    /** Called by the player when it opens a file: a new audio session needs its own equalizer. */
+    void onLocalPlayer(android.media.MediaPlayer mp) { if (localEq != null) { try { localEq.release(); } catch (Throwable ignored) {} localEq = null; } if (prefs.getBoolean("eqOn", false)) applyLocalEq(mp, true, eqGains()); }
+    /** A vertical slider for one band (-12 … +12 dB). */
+    final class EqBar extends View {
+        double v; final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG); Runnable onChange;
+        EqBar(double v0) { super(MainActivity.this); v = v0; }
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            float w = getWidth(), h = getHeight(), pad = Ui.dp(12), cx = w / 2f, track = Ui.dp(4);
+            float y0 = pad, y1 = h - pad, mid = (y0 + y1) / 2f, y = (float) (mid - v / 12.0 * (y1 - y0) / 2);
+            p.setColor(0x33FFFFFF); c.drawRoundRect(cx - track / 2, y0, cx + track / 2, y1, track, track, p);
+            p.setColor(0x55FFFFFF); c.drawRect(cx - Ui.dp(7), mid - 1, cx + Ui.dp(7), mid + 1, p);
+            p.setColor(Ui.ACCENT); c.drawRoundRect(cx - track / 2, Math.min(y, mid), cx + track / 2, Math.max(y, mid), track, track, p);
+            p.setColor(Color.WHITE); c.drawCircle(cx, y, Ui.dp(10), p);
+        }
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            getParent().requestDisallowInterceptTouchEvent(true);
+            float pad = Ui.dp(12), h = getHeight(), mid = h / 2f;
+            double nv = (mid - e.getY()) / ((h - 2 * pad) / 2f) * 12; nv = Math.round(Math.max(-12, Math.min(12, nv)) * 2) / 2.0;
+            if (nv != v) { v = nv; invalidate(); if (onChange != null) onChange.run(); }
+            return true;
+        }
+    }
+    void openEqualizer() {
+        final Dialog d = new Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar);
+        final LinearLayout c = Ui.col(); c.setPadding(Ui.dp(20), insetTop + Ui.dp(16), Ui.dp(20), insetBottom + Ui.dp(20));
+        c.setBackground(Ui.appBg(dom));
+        final double[] g = eqGains(); final EqBar[] bars = new EqBar[10]; final TextView[] vals = new TextView[10];
+        LinearLayout head = Ui.row(Gravity.CENTER_VERTICAL);
+        TextView t = Ui.line("Эквалайзер", 24, Ui.TEXT, true); t.setTypeface(Ui.headFace()); head.addView(t, Ui.lpw(1));
+        final boolean[] on = {prefs.getBoolean("eqOn", false)};
+        final TextView sw = Ui.pill(on[0] ? "Включён" : "Выключен", on[0], null); head.addView(sw);
+        head.addView(Ui.iconButton("close", 44, 22, Ui.TEXT, 0, d::dismiss));
+        c.addView(head);
+        TextView note = Ui.text("Работает для YouTube Music и ваших файлов. Плеер SoundCloud закрыт — его звук не обработать.", 12.5f, Ui.MUTED, false); note.setPadding(0, Ui.dp(8), 0, Ui.dp(14)); c.addView(note);
+        final LinearLayout presets = Ui.row(Gravity.CENTER_VERTICAL);
+        HorizontalScrollView ps = new HorizontalScrollView(this); ps.setHorizontalScrollBarEnabled(false); ps.addView(presets); c.addView(ps);
+        final Runnable[] paintPresets = new Runnable[1];
+        final Runnable paintSw = () -> { sw.setText(on[0] ? "Включён" : "Выключен"); sw.setTextColor(on[0] ? Ui.onAccent() : Ui.TEXT); sw.setBackground(Ui.ripple(Ui.button(on[0], Ui.ACCENT), true)); };
+        Ui.clickable(sw, () -> { on[0] = !on[0]; prefs.edit().putBoolean("eqOn", on[0]).apply(); paintSw.run(); applyEq(); });
+        LinearLayout sl = Ui.row(Gravity.CENTER); LinearLayout.LayoutParams sll = new LinearLayout.LayoutParams(Ui.MATCH, 0, 1); sll.topMargin = Ui.dp(16);
+        for (int i = 0; i < 10; i++) {
+            final int k = i;
+            LinearLayout col = Ui.col(); col.setGravity(Gravity.CENTER_HORIZONTAL);
+            vals[i] = Ui.line((g[i] > 0 ? "+" : "") + fmtDb(g[i]), 11, Ui.TEXT, true); vals[i].setGravity(Gravity.CENTER); col.addView(vals[i], new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
+            bars[i] = new EqBar(g[i]); col.addView(bars[i], new LinearLayout.LayoutParams(Ui.MATCH, 0, 1));
+            TextView lb = Ui.line(EQ_BANDS[i], 11, Ui.MUTED, false); lb.setGravity(Gravity.CENTER); col.addView(lb, new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
+            bars[i].onChange = () -> {
+                g[k] = bars[k].v; vals[k].setText((g[k] > 0 ? "+" : "") + fmtDb(g[k])); saveGains(g);
+                prefs.edit().putString("eqPreset", "Свой").apply();
+                if (!on[0]) { on[0] = true; prefs.edit().putBoolean("eqOn", true).apply(); paintSw.run(); }
+                applyEq(); paintPresets[0].run();
+            };
+            sl.addView(col, new LinearLayout.LayoutParams(0, Ui.MATCH, 1));
+        }
+        c.addView(sl, sll);
+        paintPresets[0] = () -> {
+            presets.removeAllViews(); String sel = prefs.getString("eqPreset", "Ровно");
+            for (int i = 0; i < EQ_NAMES.length; i++) {
+                final int k = i; TextView ch = Ui.chip(EQ_NAMES[i], EQ_NAMES[i].equals(sel));
+                Ui.clickable(ch, () -> {
+                    for (int j = 0; j < 10; j++) { g[j] = EQ_VALS[k][j]; bars[j].v = g[j]; bars[j].invalidate(); vals[j].setText((g[j] > 0 ? "+" : "") + fmtDb(g[j])); }
+                    saveGains(g); prefs.edit().putString("eqPreset", EQ_NAMES[k]).apply();
+                    if (!on[0] && k != 0) { on[0] = true; prefs.edit().putBoolean("eqOn", true).apply(); paintSw.run(); }
+                    applyEq(); paintPresets[0].run();
+                });
+                presets.addView(ch);
+            }
+            if ("Свой".equals(sel)) presets.addView(Ui.chip("Свой", true));
+        };
+        paintPresets[0].run();
+        d.setContentView(c);
+        d.setOnDismissListener(x -> { if ("settings".equals(tab) && stack.size() == 1) showTab("settings"); });
+        d.show();
+        if (d.getWindow() != null) { d.getWindow().setStatusBarColor(Color.TRANSPARENT); d.getWindow().setNavigationBarColor(Ui.BG); d.getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN); }
+    }
+    static String fmtDb(double v) { return v == Math.floor(v) ? String.valueOf((int) v) : String.valueOf(v); }
+
+    // ═════════ video behind the player (beta), like the clip background on Windows ═════════
+    WebView clipView; FrameLayout clipHost; String clipFor = "", clipId = null, lastClipId = null, lastClipFor = null; boolean clipReady, clipPlaying; long clipSync = 0;
+    static final String CLIP_HTML = "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p,iframe{position:fixed;left:50%;top:50%;width:178vh!important;height:100vh!important;transform:translate(-50%,-50%) scale(1.15);border:0;pointer-events:none}</style></head><body><div id='p'></div><script>"
+        + "function send(o){try{YP.post(JSON.stringify(o));}catch(e){}}var pl=null,want=null;"
+        + "function onYouTubeIframeAPIReady(){send({ev:'ready'});if(want)loadClip(want[0],want[1]);}"
+        + "window.loadClip=function(id,t){if(!window.YT||!YT.Player){want=[id,t];return;}if(pl&&pl.loadVideoById){pl.loadVideoById({videoId:id,startSeconds:t});pl.mute();return;}"
+        + "pl=new YT.Player('p',{videoId:id,playerVars:{autoplay:1,mute:1,controls:0,disablekb:1,fs:0,iv_load_policy:3,modestbranding:1,rel:0,playsinline:1,start:Math.floor(t)},"
+        + "events:{onReady:function(e){e.target.mute();e.target.setVolume(0);e.target.playVideo();},onStateChange:function(e){if(e.data===1)send({ev:'playing'});},onError:function(){send({ev:'error'});}}});};"
+        + "window.syncClip=function(t,playing){if(!pl||!pl.getCurrentTime)return;try{if(!pl.isMuted())pl.mute();pl.setVolume(0);}catch(e){}if(Math.abs(pl.getCurrentTime()-t)>1.5)pl.seekTo(t,true);var s=pl.getPlayerState();if(playing&&s!==1)pl.playVideo();if(!playing&&s===1)pl.pauseVideo();};"
+        + "window.stopClip=function(){if(pl&&pl.stopVideo)pl.stopVideo();};"
+        + "</script><script src='https://www.youtube.com/iframe_api'></script></body></html>";
+    void checkClip() {
+        final Track t = P.cur;
+        if (!npOpen || t == null || !"yt".equals(t.src) || !prefs.getBoolean("clipBg", false) || landscapeNP) { stopClip(); clipFor = ""; return; }
+        if (t.key().equals(clipFor)) return;
+        clipFor = t.key();
+        stopClip();
+        engine.eng("clip", r -> {
+            if (P.cur == null || !t.key().equals(P.cur.key()) || !npOpen) return;
+            String id = r.optString("clip", "");
+            if (!id.isEmpty()) { startClip(t, id); return; }
+            // no clip linked to the song: look for the official video, like on Windows
+            final String base = norm(t.title.replaceAll("\\s*[(\\[].*$", "")), artist = norm(t.artist.split(",| и | & | feat")[0]);
+            engine.eng("search", s -> {
+                if (P.cur == null || !t.key().equals(P.cur.key()) || !npOpen) return;
+                JSONArray a = s.optJSONArray("tracks"); String hit = "", any = "";
+                Pattern bad = Pattern.compile("(?i)lyric|текст|karaoke|караоке|visuali|audio|slowed|sped|reverb|8d|nightcore|cover|live|концерт");
+                if (a != null) for (int i = 0; i < a.length(); i++) {
+                    Track x = Track.from(a.optJSONObject(i), "yt");
+                    if (!"video".equals(x.kind) || x.videoId == null || base.length() < 2 || !norm(x.title).contains(base) || (!artist.isEmpty() && !norm(x.artist + x.title).contains(artist)) || bad.matcher(x.title).find()) continue;
+                    if (any.isEmpty()) any = x.videoId;
+                    if (hit.isEmpty() && Pattern.compile("(?i)official|video|клип").matcher(x.title).find()) hit = x.videoId;
+                }
+                String pick = hit.isEmpty() ? any : hit;
+                if (!pick.isEmpty()) startClip(t, pick);
+            }, "q", t.title + " " + t.artist.split(",| и | & ")[0] + " official video", "low", true);
+        }, "videoId", t.videoId);
+    }
+    static String norm(String s) { return s == null ? "" : s.toLowerCase().replaceAll("[^\\p{L}\\p{N}]+", ""); }
+    void startClip(Track t, final String id) {
+        if (id.equals(lastClipId) && !t.key().equals(lastClipFor)) return;   // never carry one clip over to another track
+        lastClipId = id; lastClipFor = t.key(); clipId = id; clipPlaying = false;
+        ensureClipView();
+        final String js = "window.loadClip && loadClip(" + JSONObject.quote(id) + "," + (int) P.time + ")";
+        if (clipReady) clipView.evaluateJavascript(js, null); else Ui.main.postDelayed(() -> { if (clipView != null && id.equals(clipId)) clipView.evaluateJavascript(js, null); }, 1800);
+    }
+    void ensureClipView() {
+        if (clipView != null) return;
+        clipHost = new FrameLayout(this); clipHost.setAlpha(0f);
+        clipView = new WebView(this); Engine.setup(clipView);
+        clipView.setWebViewClient(new SafeClient() { @Override public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail dd) { clipView = null; clipReady = false; if (clipHost != null && clipHost.getParent() instanceof ViewGroup) ((ViewGroup) clipHost.getParent()).removeView(clipHost); clipHost = null; return super.onRenderProcessGone(v, dd); } });
+        clipView.addJavascriptInterface(new Object() {
+            @android.webkit.JavascriptInterface public void post(final String raw) {
+                Ui.main.post(() -> {
+                    try {
+                        String ev = new JSONObject(raw).optString("ev");
+                        if ("ready".equals(ev)) clipReady = true;
+                        else if ("playing".equals(ev) && !clipPlaying && clipId != null && clipHost != null) { clipPlaying = true; clipHost.animate().alpha(1f).setDuration(900).start(); }
+                        else if ("error".equals(ev)) stopClip();
+                    } catch (Exception ignored) {}
+                });
+            }
+        }, "YP");
+        clipHost.addView(clipView, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+        View dim = new View(this); dim.setBackgroundColor(0x8C000000); clipHost.addView(dim, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+        npBox.addView(clipHost, 2, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));   // over the cover colours, under the controls
+        clipView.loadDataWithBaseURL("https://youplay.app/", CLIP_HTML, "text/html", "utf-8", null);
+    }
+    void stopClip() {
+        clipPlaying = false; clipId = null;
+        if (clipHost != null) clipHost.animate().alpha(0f).setDuration(300).start();
+        if (clipView != null) clipView.evaluateJavascript("window.stopClip && stopClip()", null);
+    }
+    void syncClip() {
+        if (clipView == null || clipId == null || System.currentTimeMillis() - clipSync < 2000) return;
+        clipSync = System.currentTimeMillis();
+        clipView.evaluateJavascript("window.syncClip && syncClip(" + String.format(java.util.Locale.US, "%.1f", P.time) + "," + P.playing + ")", null);
+    }
+    /** The clip WebView goes away with the player UI (theme change / rotation). */
+    void dropClip() { if (clipView != null) { try { clipView.destroy(); } catch (Exception ignored) {} } clipView = null; clipHost = null; clipReady = false; clipFor = ""; clipId = null; lastClipId = null; }
+
+    // ═════════ "like on Windows" when the phone is turned (beta) ═════════
+    boolean land() { return prefs.getBoolean("desktopLand", false) && getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE; }
+    void applyOrientation() {
+        setRequestedOrientation(prefs.getBoolean("desktopLand", false) ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+    }
+    boolean wasLand = false;
+    @Override public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        boolean l = land();
+        if (l != wasLand) { wasLand = l; buildUi(); }
+    }
 
     // ═════════ toast, keyboard ═════════
     void toast(String s) {
@@ -1747,6 +2271,7 @@ public class MainActivity extends Activity implements Player.View {
     }
     /** Media notification / lock screen buttons. */
     static void media(String op) { final MainActivity a = current; if (a != null) Ui.main.post(() -> a.P.cmd(op)); }
+    static void mediaSeek(double sec) { final MainActivity a = current; if (a != null) Ui.main.post(() -> { a.P.seek(sec); a.lyLast = -2; a.mediaPos = -99; a.onState(); }); }
     @Override protected void onPause() { super.onPause(); CookieManager.getInstance().flush(); }
     @Override protected void onDestroy() { if (current == this) current = null; super.onDestroy(); }
 }

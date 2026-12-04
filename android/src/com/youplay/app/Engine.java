@@ -86,7 +86,7 @@ final class Engine {
                 Ui.main.post(() -> onYt(json));
             }
         }, "YouPlayNative");
-        yt.setWebViewClient(new WebViewClient() {
+        yt.setWebViewClient(new SafeClient(true) {
             @Override public void onPageStarted(WebView v, String url, Bitmap b) { if (url.startsWith(YTM)) { ready = false; v.evaluateJavascript(engineJs, null); } }
             @Override public void onPageFinished(WebView v, String url) { if (url.startsWith(YTM)) v.evaluateJavascript(engineJs, null); CookieManager.getInstance().flush(); }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
@@ -157,7 +157,7 @@ final class Engine {
             }
         }, "YouPlayNative");
         sc.getSettings().setMediaPlaybackRequiresUserGesture(true);
-        sc.setWebViewClient(new WebViewClient() {
+        sc.setWebViewClient(new SafeClient(true) {
             @Override public void onPageStarted(WebView v, String url, Bitmap b) { if (url.contains("soundcloud.com")) v.evaluateJavascript(scJs, null); }
             @Override public void onPageFinished(WebView v, String url) { if (url.contains("soundcloud.com")) v.evaluateJavascript(scJs, null); }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { String host = r.getUrl().getHost() == null ? "" : r.getUrl().getHost(); return !host.matches("(.+\\.)?(soundcloud\\.com|sndcdn\\.com)"); }
@@ -199,7 +199,7 @@ final class Engine {
                 Ui.main.post(() -> { try { listener.onSc(new JSONObject(json)); } catch (Exception ignored) {} });
             }
         }, "YouPlayNative");
-        scp.setWebViewClient(new WebViewClient());
+        scp.setWebViewClient(new SafeClient(true));
         String html = "<!doctype html><html><body style='margin:0;background:#000'><iframe id='f' allow='autoplay' style='width:400px;height:160px;border:0'></iframe><script>"
             + "var f=document.getElementById('f'),O='https://w.soundcloud.com',ready=false,vol=100;"
             + "function post(m,v){if(ready&&f.contentWindow)f.contentWindow.postMessage(JSON.stringify(v===undefined?{method:m}:{method:m,value:v}),O);}"

@@ -77,7 +77,7 @@ final class Player implements Engine.Listener {
             mp = new MediaPlayer();
             mp.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
             mp.setDataSource(ctx, ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, Long.parseLong(t.id)));
-            mp.setOnPreparedListener(p -> { p.start(); playing = true; dur = p.getDuration() / 1000.0; changed(); });
+            mp.setOnPreparedListener(p -> { if (MainActivity.current != null) MainActivity.current.onLocalPlayer(p); p.start(); playing = true; dur = p.getDuration() / 1000.0; changed(); });
             mp.setOnCompletionListener(p -> next(true));
             mp.setOnErrorListener((p, a, b) -> { Ui.main.postDelayed(() -> next(true), 400); return true; });
             mp.prepareAsync();
@@ -139,6 +139,7 @@ final class Player implements Engine.Listener {
         if (watchdog()) return;
         boolean filled = false;
         if (cur.art.isEmpty() && !s.optString("art", "").isEmpty()) { cur.art = s.optString("art", ""); filled = true; }
+        if (cur.album.isEmpty()) cur.album = s.optString("album", "");
         if (cur.title.isEmpty() && !s.optString("title", "").isEmpty()) { cur.title = s.optString("title", ""); if (cur.artist.isEmpty()) cur.artist = s.optString("artist", ""); filled = true; }
         boolean likeChanged = cur.liked != s.optBoolean("liked") || cur.disliked != s.optBoolean("disliked");
         cur.liked = s.optBoolean("liked"); cur.disliked = s.optBoolean("disliked");

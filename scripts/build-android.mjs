@@ -29,13 +29,15 @@ const png = (svg, size) => new Resvg(svg, { fitTo: { mode: 'width', value: size 
 for (const [d, s] of [['mdpi', 48], ['hdpi', 72], ['xhdpi', 96], ['xxhdpi', 144], ['xxxhdpi', 192]]) writeFileSync(join(OUT, 'res', 'mipmap-' + d, 'ic_launcher.png'), png(iconSvg, s));
 const glyph = (d) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#fff" d="${d}"/></svg>`;
 const G = {
-  ic_stat: 'M12 3v10.6A4 4 0 1 0 14 17V7h4V3z',
   ic_play: 'M8 5.7c0-.8.9-1.3 1.6-.9l9.6 6.3c.6.4.6 1.4 0 1.8l-9.6 6.3c-.7.4-1.6-.1-1.6-.9z',
   ic_pause: 'M7.5 5h1.8c.8 0 1.5.7 1.5 1.5v11c0 .8-.7 1.5-1.5 1.5H7.5C6.7 19 6 18.3 6 17.5v-11C6 5.7 6.7 5 7.5 5zm7.2 0h1.8c.8 0 1.5.7 1.5 1.5v11c0 .8-.7 1.5-1.5 1.5h-1.8c-.8 0-1.5-.7-1.5-1.5v-11c0-.8.7-1.5 1.5-1.5z',
   ic_next: 'M17.5 5.5a1 1 0 0 1 1 1v11a1 1 0 1 1-2 0v-11a1 1 0 0 1 1-1zM5.6 6.1a1 1 0 0 0-.6.9v10a1 1 0 0 0 1.6.8l7-5a1 1 0 0 0 0-1.6l-7-5a1 1 0 0 0-1-.1z',
   ic_prev: 'M6.5 5.5a1 1 0 0 1 1 1v11a1 1 0 1 1-2 0v-11a1 1 0 0 1 1-1zM18.4 6.1a1 1 0 0 1 .6.9v10a1 1 0 0 1-1.6.8l-7-5a1 1 0 0 1 0-1.6l7-5a1 1 0 0 1 1-.1z',
 };
 for (const [n, d] of Object.entries(G)) writeFileSync(join(OUT, 'res', 'drawable', n + '.png'), png(glyph(d), 72));
+// status-bar / always-on-display icon: the YouPlay logo itself (striped play triangle), white on transparent
+const statSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="112 100 300 312"><defs><mask id="t" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512"><path d="M190 150 L190 362 L374 256 Z" fill="#fff" stroke="#fff" stroke-width="44" stroke-linejoin="round"/></mask></defs><g mask="url(#t)" fill="#fff"><rect x="150" y="124" width="260" height="38"/><rect x="150" y="176" width="260" height="38"/><rect x="150" y="228" width="260" height="56"/><rect x="150" y="298" width="260" height="38"/><rect x="150" y="350" width="260" height="38"/></g></svg>`;
+writeFileSync(join(OUT, 'res', 'drawable', 'ic_stat.png'), png(statSvg, 72));
 
 // 2. YouPlay's own interface (same app/ as Windows) + the hidden YouTube Music engine + SoundCloud helper
 const NL = String.fromCharCode(10);
@@ -53,7 +55,7 @@ const keepAwake = `try {
   document.addEventListener('visibilitychange', (e) => e.stopImmediatePropagation(), true);
   window.addEventListener('pagehide', (e) => e.stopImmediatePropagation(), true);
 } catch (e) {}`;
-writeFileSync(join(OUT, 'assets', 'engine.js'), once('__ypEngLoaded', [keepAwake, E('shield.js'), E('engine.js')].join(NL)));
+writeFileSync(join(OUT, 'assets', 'engine.js'), once('__ypEngLoaded', [keepAwake, E('shield.js'), E('engine.js'), E('eq.js')].join(NL)));
 writeFileSync(join(OUT, 'assets', 'sc.js'), once('__ypScLoaded', ['window.chrome = window.chrome || {}; window.chrome.webview = { postMessage: (m) => window.YouPlayNative.postHost(String(m)) };', E('sc-bridge.js'), E('sc-main.js'), E('sc-page.js')].join(NL)));
 for (const f of ['engine.js', 'sc.js']) run(process.execPath, ['--check', join(OUT, 'assets', f)]);
 // native icons: every YouPlay glyph as a white drawable, tinted in code
