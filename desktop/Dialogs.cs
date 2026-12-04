@@ -67,7 +67,7 @@ namespace YouPlay
             if (t.Src == "yt") sp.Children.Add(MenuItem("user", "Перейти к исполнителю", () => { CloseDialog(); CloseNP(); OpenArtistFor(t); }));
             sp.Children.Add(MenuItem("lyrics", "О треке", () => TrackInfo(t)));
             if (pl != null) sp.Children.Add(MenuItem("close", "Убрать из «" + J.S(pl, "name") + "»", () => { CloseDialog(); RemoveFrom(pl, t); }));
-            if (t.Src == "sc") { bool liked = ScLiked(t.Url); sp.Children.Add(MenuItem(liked ? "heart" : "heartLine", liked ? "Убрать лайк в SoundCloud" : "Лайк в SoundCloud", () => { CloseDialog(); LikeSc(t); })); }
+            if (t.Src != "local") { bool liked = LikedTrack(t); sp.Children.Add(MenuItem(liked ? "heart" : "heartLine", liked ? "Убрать из любимого" : "В любимое", () => { CloseDialog(); LikeTrack(t); })); }
             if (t.Src == "yt" && t.VideoId != null) sp.Children.Add(MenuItem("yt", "Открыть в YouTube Music", () => { CloseDialog(); try { Process.Start(new ProcessStartInfo("https://music.youtube.com/watch?v=" + t.VideoId) { UseShellExecute = true }); } catch { } }));
             sp.Children.Add(MenuItem("broken", "Не предлагать этот трек", () => { CloseDialog(); Dislike(t); }));
             OpenDialog(sp, 420);

@@ -26,6 +26,8 @@ final class Player implements Engine.Listener {
     double time, dur;
     MediaPlayer mp;
     long scTick = 0, lastPlay = 0, ytHush = 0;
+    // watchdog: with the screen off the hidden page can miss the end of a track or get stuck buffering
+    String endedFor = ""; double stallAt = -1; long stallSince = 0, stallFix = 0;
 
     Player(Context c) { ctx = c; }
 
@@ -118,6 +120,7 @@ final class Player implements Engine.Listener {
             else return;
         }
         playing = s.optBoolean("playing"); time = s.optDouble("time", 0); double d = s.optDouble("dur", 0); if (d > 0) dur = d;
+        if (watchdog()) return;
         boolean filled = false;
         if (cur.art.isEmpty() && !s.optString("art", "").isEmpty()) { cur.art = s.optString("art", ""); filled = true; }
         if (cur.title.isEmpty() && !s.optString("title", "").isEmpty()) { cur.title = s.optString("title", ""); if (cur.artist.isEmpty()) cur.artist = s.optString("artist", ""); filled = true; }
@@ -125,12 +128,23 @@ final class Player implements Engine.Listener {
         cur.liked = s.optBoolean("liked"); cur.disliked = s.optBoolean("disliked");
         if ((likeChanged || filled) && view != null) view.onTrack(); else changed();
     }
+    /** True when it moved on to the next track itself. */
+    boolean watchdog() {
+        long now = System.currentTimeMillis();
+        if (playing && time < 3) endedFor = "";   // started again (repeat one)
+        // the track has reached its end and stopped, but the "ended" message never came
+        if (!radio && !playing && dur > 5 && time >= dur - 1.2 && now - lastPlay > 5000 && !cur.videoId.equals(endedFor)) { endedFor = cur.videoId; next(true); return true; }
+        // "playing" but the position has not moved for 10 s: ask the page to load from the same spot again
+        if (playing && Math.abs(time - stallAt) < 0.05) { if (stallSince > 0 && now - stallSince > 10000 && now - stallFix > 15000) { stallFix = now; stallSince = now; engine.control("seek", "time", time); } }
+        else { stallAt = time; stallSince = now; }
+        return false;
+    }
     void adoptRadio(JSONObject s) {
         Track t = new Track(); t.src = "yt"; t.videoId = s.optString("videoId"); t.title = s.optString("title"); t.artist = s.optString("artist"); t.art = s.optString("art");
         list.add(t); i = list.size() - 1; cur = t;
         if (view != null) view.onTrack();
     }
-    @Override public void onEnded(String videoId) { if (cur != null && "yt".equals(cur.src) && videoId.equals(cur.videoId)) next(true); }
+    @Override public void onEnded(String videoId) { if (cur != null && "yt".equals(cur.src) && videoId.equals(cur.videoId) && !videoId.equals(endedFor)) { endedFor = videoId; next(true); } }
     @Override public void onReady(JSONObject account) { if (view != null) view.onReady(account); }
     @Override public void onSc(JSONObject ev) {
         if (cur == null || !"sc".equals(cur.src)) return;

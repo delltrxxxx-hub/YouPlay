@@ -25,6 +25,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.PowerManager;
 import android.provider.MediaStore;
 import android.text.InputType;
 import android.text.SpannableString;
@@ -590,10 +591,10 @@ public class MainActivity extends Activity implements Player.View {
             final List<Track> all = mergedLikes();
             JSONObject lc = cached("likes");
             int ny = lc == null || lc.optJSONArray("yt") == null ? 0 : lc.optJSONArray("yt").length(), ns = lc == null || lc.optJSONArray("sc") == null ? 0 : lc.optJSONArray("sc").length();
-            LinearLayout head = hero(null, "heart", Ui.ACCENT, "Плейлист • " + all.size() + " тр.", "Любимое", "YouTube " + ny + " · SoundCloud " + (scChecked && !scLogin ? "не подключён" : String.valueOf(ns)),
+            LinearLayout head = hero(null, "heart", Ui.ACCENT, "Плейлист • " + all.size() + " тр.", "Любимое", "YouPlay " + myLikes().length() + " · YouTube " + ny + " · SoundCloud " + (scChecked && !scLogin ? "не подключён" : String.valueOf(ns)),
                 () -> playList(all, 0, "Любимое"), () -> { List<Track> s = new ArrayList<>(all); Collections.shuffle(s); playList(s, 0, "Любимое"); },
                 "update", () -> { toast("Обновляю лайки…"); loadLikes(true, null); });
-            if (engineReady && !account.optBoolean("signedIn")) head.addView(banner("yt", "Войдите в YouTube Music", "Чтобы здесь были ваши лайки", "Войти", this::googleLogin));
+            if (engineReady && !account.optBoolean("signedIn")) head.addView(banner("yt", "Можно без входа", "Сердечко сохраняет треки здесь. Войдите в YouTube Music, если хотите видеть и лайки оттуда", "Войти", this::googleLogin));
             if (scChecked && !scLogin) head.addView(banner("cloud", "Подключите SoundCloud", "Лайки обоих сервисов соберутся по датам", "Войти", this::scLoginDialog));
             box.removeAllViews();
             box.addView(all.isEmpty() ? scroll(col(head, note(lc == null ? "Загружаю лайки…" : "Пока пусто. Лайкайте треки сердечком."))) : list(head, all, "Любимое", null));
@@ -619,9 +620,12 @@ public class MainActivity extends Activity implements Player.View {
         for (Track t : sc) { long ms = parseIso(t.likedAt); when.put(t, ms); if (ms > 0 && ms < oldest) oldest = ms; }
         long top = System.currentTimeMillis();
         for (int i = 0; i < yt.size(); i++) when.put(yt.get(i), top - (yt.size() > 1 ? (long) ((double) i / (yt.size() - 1) * (top - oldest)) : 0));
-        List<Track> all = new ArrayList<>(); all.addAll(yt); all.addAll(sc);
+        List<Track> mine = Track.list(myLikes(), "yt");
+        for (Track t : mine) { long ms = parseIso(t.likedAt); when.put(t, ms > 0 ? ms : top); }
+        List<Track> all = new ArrayList<>(); all.addAll(mine); all.addAll(yt); all.addAll(sc);
         Collections.sort(all, (a, b) -> Long.compare(when.containsKey(b) ? when.get(b) : 0L, when.containsKey(a) ? when.get(a) : 0L));
-        List<Track> out = new ArrayList<>(); for (Track t : all) if (!isDisliked(t)) out.add(t);
+        List<Track> out = new ArrayList<>(); java.util.HashSet<String> seen = new java.util.HashSet<>();
+        for (Track t : all) if (!isDisliked(t) && seen.add(t.key())) out.add(t);
         return out;
     }
     static long parseIso(String s) { try { return s == null ? 0 : java.time.Instant.parse(s).toEpochMilli(); } catch (Exception e) { return 0; } }
@@ -754,7 +758,7 @@ public class MainActivity extends Activity implements Player.View {
         c.addView(menuItem("queue", "Играть следующим", () -> { d[0].dismiss(); P.addNext(t); toast("Будет играть следующим"); paintUpNext(); }));
         c.addView(menuItem("plus", "Добавить в плейлист…", () -> { d[0].dismiss(); addToPlaylist(t); }));
         if (pl != null) c.addView(menuItem("close", "Убрать из «" + pl.optString("name") + "»", () -> { d[0].dismiss(); removeFromPlaylist(pl, t); }));
-        if ("sc".equals(t.src)) { final boolean liked = scLiked(t.url); c.addView(menuItem(liked ? "heart" : "heartLine", liked ? "Убрать лайк в SoundCloud" : "Лайк в SoundCloud", () -> { d[0].dismiss(); likeSc(t); })); }
+        if (!"local".equals(t.src)) { final boolean liked = likedTrack(t); c.addView(menuItem(liked ? "heart" : "heartLine", liked ? "Убрать из любимого" : "В любимое", () -> { d[0].dismiss(); likeTrack(t); })); }
         if (!"local".equals(t.src)) c.addView(menuItem("share", "Поделиться", () -> { d[0].dismiss(); share(t); }));
         c.addView(menuItem("broken", "Не предлагать этот трек", () -> { d[0].dismiss(); dislike(t); }));
         d[0] = sheet(c);
@@ -886,18 +890,56 @@ public class MainActivity extends Activity implements Player.View {
     void deletePlaylist(String id) { JSONArray a = jarr("playlists"), n = new JSONArray(); for (int i = 0; i < a.length(); i++) if (!id.equals(a.optJSONObject(i).optString("id"))) n.put(a.optJSONObject(i)); prefs.edit().putString("playlists", n.toString()).apply(); paintLib(); }
     JSONArray jarr(String k) { try { return new JSONArray(prefs.getString(k, "[]")); } catch (Exception e) { return new JSONArray(); } }
 
-    // ═════════ likes / dislikes / share / links ═════════
-    void like() {
-        Track t = P.cur; if (t == null) return;
-        if ("yt".equals(t.src)) { engine.control("like"); toast(t.liked ? "Убрано из понравившихся" : "♥ Сохранено в YouTube Music"); t.liked = !t.liked; prefs.edit().remove("likes").apply(); paintNP(); onState(); }
-        else if ("sc".equals(t.src)) likeSc(t);
-        else { JSONArray f = jarr("localFav"); JSONArray n = new JSONArray(); boolean had = false; for (int i = 0; i < f.length(); i++) { if (t.id.equals(f.optString(i))) had = true; else n.put(f.optString(i)); } if (!had) n.put(t.id); prefs.edit().putString("localFav", n.toString()).apply(); toast(had ? "Убрано из любимого" : "♥ В любимом"); paintNP(); onState(); }
+    // ═════════ background: battery optimisation stops music with the screen off on many phones ═════════
+    boolean backgroundAllowed() { try { return ((PowerManager) getSystemService(POWER_SERVICE)).isIgnoringBatteryOptimizations(getPackageName()); } catch (Exception e) { return true; } }
+    void askBattery(boolean now) {
+        if (backgroundAllowed()) { if (now) toast("Уже разрешено"); return; }
+        Runnable open = () -> {
+            try { startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))); }
+            catch (Exception e) { try { startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); } catch (Exception ignored) { toast("Откройте настройки батареи и разрешите YouPlay работать в фоне"); } }
+        };
+        if (now) { open.run(); return; }
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Музыка при выключенном экране")
+            .setMessage("Чтобы телефон не останавливал музыку, когда гаснет экран, разрешите YouPlay работать без ограничений батареи. Это можно сделать и позже в настройках YouPlay.")
+            .setNegativeButton("Позже", null).setPositiveButton("Разрешить", (x, y) -> open.run()).show();
     }
-    boolean likedNow() {
-        Track t = P.cur; if (t == null) return false;
-        if ("sc".equals(t.src)) return scLiked(t.url);
+
+    // ═════════ likes / dislikes / share / links ═════════
+    // Likes work without any account: the heart always keeps the track in YouPlay's own list («myLikes»);
+    // when you are signed in to YouTube Music / SoundCloud the like is also sent there.
+    JSONArray myLikes() { return jarr("myLikes"); }
+    boolean myLiked(Track t) { JSONArray a = myLikes(); String k = t.key(); for (int i = 0; i < a.length(); i++) if (k.equals(Track.from(a.optJSONObject(i), "yt").key())) return true; return false; }
+    void setMyLike(Track t, boolean on) {
+        JSONArray a = myLikes(), n = new JSONArray(); String k = t.key();
+        if (on) { JSONObject o = t.json(); try { o.put("likedAt", java.time.Instant.now().toString()); } catch (Exception ignored) {} n.put(o); }
+        for (int i = 0; i < a.length(); i++) if (!k.equals(Track.from(a.optJSONObject(i), "yt").key())) n.put(a.optJSONObject(i));
+        prefs.edit().putString("myLikes", n.toString()).apply();
+    }
+    void like() { if (P.cur != null) likeTrack(P.cur); }
+    void likeTrack(Track t) {
+        if ("local".equals(t.src)) { JSONArray f = jarr("localFav"); JSONArray n = new JSONArray(); boolean had = false; for (int i = 0; i < f.length(); i++) { if (t.id.equals(f.optString(i))) had = true; else n.put(f.optString(i)); } if (!had) n.put(t.id); prefs.edit().putString("localFav", n.toString()).apply(); toast(had ? "Убрано из любимого" : "♥ В любимом"); paintNP(); onState(); return; }
+        boolean on = !likedTrack(t);
+        setMyLike(t, on);
+        if ("yt".equals(t.src)) {
+            boolean signed = account.optBoolean("signedIn"), playingNow = P.cur != null && t.key().equals(P.cur.key());
+            if (signed && playingNow && t.liked != on) { engine.control("like"); t.liked = on; prefs.edit().remove("likes").apply(); }
+            toast(on ? (signed ? "♥ В любимом и в YouTube Music" : "♥ В любимом") : "Убрано из любимого");
+        } else if ("sc".equals(t.src)) {
+            if (scLogin && scLiked(t.url) != on) likeSc(t);
+            else toast(on ? "♥ В любимом" : "Убрано из любимого");
+        }
+        paintNP(); onState();
+    }
+    boolean likedNow() { return P.cur != null && likedTrack(P.cur); }
+    boolean likedTrack(Track t) {
         if ("local".equals(t.src)) { JSONArray f = jarr("localFav"); for (int i = 0; i < f.length(); i++) if (t.id.equals(f.optString(i))) return true; return false; }
-        return t.liked;
+        if (myLiked(t)) return true;
+        if ("sc".equals(t.src)) return scLiked(t.url);
+        if (t.liked) return true;
+        JSONObject lc = cached("likes"); JSONArray a = lc == null ? null : lc.optJSONArray("yt");
+        for (int i = 0; a != null && i < a.length(); i++) if (t.videoId != null && t.videoId.equals(a.optJSONObject(i).optString("videoId"))) return true;
+        return false;
     }
     void likeSc(final Track t) {
         final boolean liked = scLiked(t.url);
@@ -1023,6 +1065,8 @@ public class MainActivity extends Activity implements Player.View {
         c.addView(toggle("npNext", true, "«Далее в очереди» в плеере", "Следующие треки под текстом песни", () -> { if (nextCard != null) nextCard.setVisibility(prefs.getBoolean("npNext", true) ? View.VISIBLE : View.GONE); }));
         c.addView(toggle("autoNP", true, "Открывать плеер при запуске трека", "Сразу полный экран с обложкой и текстом", null));
         c.addView(setTitle("Воспроизведение"));
+        final boolean bg = backgroundAllowed();
+        c.addView(accRow("phone", bg ? Ui.LOCAL : Ui.MUTED, "Работа в фоне", bg ? "✓ Экономия батареи не мешает музыке" : "Экономия батареи может останавливать музыку при выключенном экране", bg ? null : "Разрешить", () -> askBattery(true)));
         c.addView(toggle("adblock", true, "Блокировка рекламы", "Реклама в YouTube Music не показывается и не звучит", () -> engine.adblock = prefs.getBoolean("adblock", true)));
         c.addView(setTitle("Не предлагать"));
         final int nd = jarr("disliked").length();
@@ -1405,6 +1449,7 @@ public class MainActivity extends Activity implements Player.View {
             }
         }
         if (!(t.key() + "|" + t.title).equals(lyFor)) { lyFor = t.key() + "|" + t.title; loadLyrics(t); }
+        if (!prefs.getBoolean("battAsked", false) && !"local".equals(t.src)) { prefs.edit().putBoolean("battAsked", true).apply(); Ui.main.postDelayed(() -> askBattery(false), 1500); }
         onState();
         if (npOpen) paintNP(); else paintUpNext();
     }

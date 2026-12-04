@@ -15,7 +15,9 @@ import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.os.Build;
+import android.net.wifi.WifiManager;
 import android.os.IBinder;
+import android.os.PowerManager;
 
 import org.json.JSONObject;
 
@@ -30,6 +32,8 @@ public class PlaybackService extends Service {
     static boolean playing = false;
     static Bitmap cover;
     MediaSession session;
+    // while music plays the phone must not put the CPU or Wi-Fi to sleep, or the hidden player stutters and stops with the screen off
+    PowerManager.WakeLock cpu; WifiManager.WifiLock wifi;
 
     /** Called with the JSON the page sends: {title, artist, art, playing, src}. */
     static void update(Context c, String json) {
@@ -56,6 +60,19 @@ public class PlaybackService extends Service {
             @Override public void onStop() { MainActivity.media("pause"); }
         });
         session.setActive(true);
+        try {
+            cpu = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "YouPlay:playback");
+            cpu.setReferenceCounted(false);
+            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+            wifi = wm.createWifiLock(Build.VERSION.SDK_INT >= 29 ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY : WifiManager.WIFI_MODE_FULL_HIGH_PERF, "YouPlay:playback");
+            wifi.setReferenceCounted(false);
+        } catch (Exception ignored) {}
+    }
+    void locks(boolean on) {
+        try {
+            if (on) { if (cpu != null && !cpu.isHeld()) cpu.acquire(6 * 60 * 60 * 1000L); if (wifi != null && !wifi.isHeld()) wifi.acquire(); }
+            else { if (cpu != null && cpu.isHeld()) cpu.release(); if (wifi != null && wifi.isHeld()) wifi.release(); }
+        } catch (Exception ignored) {}
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -103,9 +120,10 @@ public class PlaybackService extends Service {
         Notification n = b.build();
         if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
         else startForeground(ID, n);
+        locks(playing);
         if (!playing) stopForeground(STOP_FOREGROUND_DETACH);   // paused: the notification stays but can be swiped away
     }
 
     @Override public IBinder onBind(Intent i) { return null; }
-    @Override public void onDestroy() { session.release(); super.onDestroy(); }
+    @Override public void onDestroy() { locks(false); session.release(); super.onDestroy(); }
 }
