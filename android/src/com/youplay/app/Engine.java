@@ -58,6 +58,9 @@ final class Engine {
         int w = Ui.dp(1100), h = Ui.dp(800);
         sc = new WebView(ctx); yt = new WebView(ctx); scp = new WebView(ctx);
         for (WebView v : new WebView[]{sc, yt, scp}) { host.addView(v, 0, new FrameLayout.LayoutParams(w, h)); setup(v); CookieManager.getInstance().setAcceptThirdPartyCookies(v, true); }
+        // the players keep full priority when the app is in the background or the screen is off:
+        // by default Android lowers a hidden WebView's renderer and may kill it, and the track stops
+        for (WebView v : new WebView[]{yt, scp}) { try { v.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false); } catch (Throwable ignored) {} }
         setupYt(); setupSc(); setupScp();
         yt.loadUrl(YTM);
     }

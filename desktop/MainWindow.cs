@@ -564,10 +564,10 @@ namespace YouPlay
                 var lc = Store.Obj("likes");
                 int ny = J.A(lc, "yt").Count, ns = J.A(lc, "sc").Count;
                 var body = PageBody(); var sv = Ui.Scroll(body);
-                body.Children.Add(Hero(null, "heart", Ui.Accent, "Плейлист", "Любимое", "YouTube Music " + ny + "  ·  SoundCloud " + (scChecked && !scLogin ? "не подключён" : ns.ToString()),
+                body.Children.Add(Hero(null, "heart", Ui.Accent, "Плейлист", "Любимое", "YouPlay " + Store.List("myLikes").Count + "  ·  YouTube Music " + ny + "  ·  SoundCloud " + (scChecked && !scLogin ? "не подключён" : ns.ToString()),
                     Ui.Pill("Слушать", true, () => PlayList(all, 0, "Любимое"), "play"), Ui.Pill("Перемешать", false, () => PlayList(Shuffled(all), 0, "Любимое"), "shuffle"),
                     Ui.Pill(null, false, () => { Toast("Обновляю лайки…"); LoadLikes(true, paint); }, "update")));
-                if (E.Ready && !J.B(E.Account, "signedIn")) body.Children.Add(Banner("yt", "Войдите в YouTube Music", "Чтобы здесь появились ваши лайки и сердечко сохраняло треки", "Войти", () => Login("google")));
+                if (E.Ready && !J.B(E.Account, "signedIn")) body.Children.Add(Banner("yt", "Можно без входа", "Сердечко сохраняет треки здесь. Войдите в YouTube Music, если хотите видеть и лайки оттуда", "Войти", () => Login("google")));
                 if (scChecked && !scLogin) body.Children.Add(Banner("cloud", "Подключите SoundCloud", "Лайки SoundCloud и YouTube Music соберутся в один список по датам", "Войти", () => Login("sc")));
                 if (all.Count == 0) body.Children.Add(Note(lc == null ? "Загружаю лайки…" : "Пока пусто. Лайкайте треки сердечком — они появятся здесь."));
                 var rows = new StackPanel(); body.Children.Add(rows); Rows(rows, all, "Любимое", null, sv);
@@ -598,7 +598,10 @@ namespace YouPlay
             foreach (var t in sc) { DateTime dt; double ms = DateTime.TryParse(t.LikedAt, null, System.Globalization.DateTimeStyles.AdjustToUniversal, out dt) ? (dt - new DateTime(1970, 1, 1)).TotalMilliseconds : 0; when[t] = ms; if (ms > 0 && ms < oldest) oldest = ms; }
             double top = Now();
             for (int i = 0; i < yt.Count; i++) when[yt[i]] = top - (yt.Count > 1 ? (double)i / (yt.Count - 1) * (top - oldest) : 0);
-            return yt.Concat(sc).OrderByDescending(t => when[t]).Where(t => !IsDisliked(t)).ToList();
+            var mine = Track.List(Store.List("myLikes"), "yt");
+            foreach (var t in mine) { DateTime dt; when[t] = DateTime.TryParse(t.LikedAt, null, System.Globalization.DateTimeStyles.AdjustToUniversal, out dt) ? (dt - new DateTime(1970, 1, 1)).TotalMilliseconds : top; }
+            var seen = new HashSet<string>();
+            return mine.Concat(yt).Concat(sc).OrderByDescending(t => when[t]).Where(t => !IsDisliked(t) && seen.Add(t.Key)).ToList();
         }
         static double Now() { return (DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds; }
         bool ScLiked(string url) { foreach (var x in J.A(Store.Obj("likes"), "sc")) if (url != null && J.S(x, "url") == url) return true; return false; }
@@ -695,14 +698,42 @@ namespace YouPlay
 
         // ═════════ likes / dislikes ═════════
         public bool IsDisliked(Track t) { var k = t.Key; return Store.List("disliked").Any(d => J.S(d, "key") == k); }
-        void Like()
+        // Likes work without any account: the heart always keeps the track in YouPlay's own list («myLikes»);
+        // when you are signed in to YouTube Music / SoundCloud the like is also sent there.
+        bool MyLiked(Track t) { var k = t.Key; return Store.List("myLikes").Any(x => Track.From(x, "yt").Key == k); }
+        void SetMyLike(Track t, bool on)
         {
-            var t = P.Cur; if (t == null) return;
-            if (t.Src == "yt") { E.Control("like"); Toast(t.Liked ? "Убрано из понравившихся" : "♥ Сохранено в YouTube Music"); t.Liked = !t.Liked; var lc = Store.Obj("likes"); if (lc != null) { lc["at"] = 0; Store.Save(); } PaintNP(); }
-            else if (t.Src == "sc") LikeSc(t);
-            else { var f = J.Strs(Store.Data, "localFav"); if (f.Contains(t.Id)) f.Remove(t.Id); else f.Add(t.Id); Store.Set("localFav", f.ToArray()); PaintNP(); }
+            var k = t.Key; var l = Store.List("myLikes").Where(x => Track.From(x, "yt").Key != k).ToList();
+            if (on) { var o = t.Json(); o["likedAt"] = DateTime.UtcNow.ToString("o"); l.Insert(0, o); }
+            Store.SetList("myLikes", l);
         }
-        bool LikedNow() { var t = P.Cur; if (t == null) return false; if (t.Src == "sc") return ScLiked(t.Url); if (t.Src == "local") return J.Strs(Store.Data, "localFav").Contains(t.Id); return t.Liked; }
+        void Like() { if (P.Cur != null) LikeTrack(P.Cur); }
+        void LikeTrack(Track t)
+        {
+            if (t.Src == "local") { var f = J.Strs(Store.Data, "localFav"); if (f.Contains(t.Id)) f.Remove(t.Id); else f.Add(t.Id); Store.Set("localFav", f.ToArray()); PaintNP(); return; }
+            bool on = !LikedTrack(t);
+            SetMyLike(t, on);
+            if (t.Src == "yt")
+            {
+                bool signed = J.B(E.Account, "signedIn"), now = P.Cur != null && P.Cur.Key == t.Key;
+                if (signed && now && t.Liked != on) { E.Control("like"); t.Liked = on; var lc = Store.Obj("likes"); if (lc != null) { lc["at"] = 0; Store.Save(); } }
+                Toast(on ? (signed && now ? "♥ В любимом и в YouTube Music" : "♥ В любимом") : "Убрано из любимого");
+            }
+            else if (t.Src == "sc")
+            {
+                if (scLogin && ScLiked(t.Url) != on) LikeSc(t);
+                else Toast(on ? "♥ В любимом" : "Убрано из любимого");
+            }
+            PaintNP();
+        }
+        bool LikedNow() { return P.Cur != null && LikedTrack(P.Cur); }
+        bool LikedTrack(Track t)
+        {
+            if (t.Src == "local") return J.Strs(Store.Data, "localFav").Contains(t.Id);
+            if (MyLiked(t)) return true;
+            if (t.Src == "sc") return ScLiked(t.Url);
+            return t.Liked || J.A(Store.Obj("likes"), "yt").Any(x => t.VideoId != null && J.S(x, "videoId") == t.VideoId);
+        }
         async void LikeSc(Track t)
         {
             bool liked = ScLiked(t.Url);

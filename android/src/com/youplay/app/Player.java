@@ -26,6 +26,19 @@ final class Player implements Engine.Listener {
     double time, dur;
     MediaPlayer mp;
     long scTick = 0, lastPlay = 0, ytHush = 0;
+    // watchdog: with the screen off the hidden page can miss the end of a track or get stuck buffering
+    String endedFor = ""; double stallAt = -1; long stallSince = 0, stallFix = 0;
+    // a new track was asked for but has not started yet: it still counts as playing, so the service keeps the phone awake
+    // (otherwise, with the screen off, Android freezes the app between two tracks and the next one never loads)
+    boolean loading; int kicks;
+    final Runnable kick = new Runnable() { @Override public void run() {
+        if (!loading || cur == null) return;
+        kicks++;
+        if (kicks > 5) { loading = false; playing = false; changed(); return; }   // ~40 s: give up, show it paused
+        if ("yt".equals(cur.src)) { if (kicks == 2 || kicks == 4) engine.eng("play", null, "videoId", cur.videoId); else engine.control("play"); }
+        else if ("sc".equals(cur.src)) { if (kicks == 3) engine.scLoad(cur.url); else engine.scCmd("play"); }
+        Ui.main.postDelayed(this, 7000);
+    } };
 
     Player(Context c) { ctx = c; }
 
@@ -46,6 +59,8 @@ final class Player implements Engine.Listener {
         if (MainActivity.current != null && MainActivity.current.isDisliked(t)) { if (k + 1 < list.size()) playAt(k + 1); return; }
         stopAll(t.src);
         i = k; cur = t; time = 0; dur = t.duration; playing = true; lastPlay = System.currentTimeMillis();
+        loading = !"local".equals(t.src); kicks = 0;
+        Ui.main.removeCallbacks(kick); if (loading) Ui.main.postDelayed(kick, 7000);
         if ("yt".equals(t.src)) { engine.control("expectEnd", "value", true); engine.eng("play", null, "videoId", t.videoId); }
         else if ("sc".equals(t.src)) engine.scLoad(t.url);
         else playLocal(t);
@@ -79,6 +94,7 @@ final class Player implements Engine.Listener {
     void toggle() { if (playing) pause(); else resume(); }
     void pause() {
         if (cur == null) return;
+        loading = false;
         if ("yt".equals(cur.src)) engine.control("pause"); else if ("sc".equals(cur.src)) engine.scCmd("pause"); else if (mp != null) mp.pause();
         playing = false; changed();
     }
@@ -117,7 +133,10 @@ final class Player implements Engine.Listener {
             else if (!s.optString("title").isEmpty()) adoptRadio(s);
             else return;
         }
-        playing = s.optBoolean("playing"); time = s.optDouble("time", 0); double d = s.optDouble("dur", 0); if (d > 0) dur = d;
+        playing = s.optBoolean("playing");
+        if (playing && s.optDouble("time", 0) > 0) loading = false; else if (loading) playing = true;
+        time = s.optDouble("time", 0); double d = s.optDouble("dur", 0); if (d > 0) dur = d;
+        if (watchdog()) return;
         boolean filled = false;
         if (cur.art.isEmpty() && !s.optString("art", "").isEmpty()) { cur.art = s.optString("art", ""); filled = true; }
         if (cur.title.isEmpty() && !s.optString("title", "").isEmpty()) { cur.title = s.optString("title", ""); if (cur.artist.isEmpty()) cur.artist = s.optString("artist", ""); filled = true; }
@@ -125,19 +144,30 @@ final class Player implements Engine.Listener {
         cur.liked = s.optBoolean("liked"); cur.disliked = s.optBoolean("disliked");
         if ((likeChanged || filled) && view != null) view.onTrack(); else changed();
     }
+    /** True when it moved on to the next track itself. */
+    boolean watchdog() {
+        long now = System.currentTimeMillis();
+        if (playing && time < 3) endedFor = "";   // started again (repeat one)
+        // the track has reached its end and stopped, but the "ended" message never came
+        if (!radio && !playing && dur > 5 && time >= dur - 1.2 && now - lastPlay > 5000 && !cur.videoId.equals(endedFor)) { endedFor = cur.videoId; next(true); return true; }
+        // "playing" but the position has not moved for 10 s: ask the page to load from the same spot again
+        if (playing && Math.abs(time - stallAt) < 0.05) { if (stallSince > 0 && now - stallSince > 10000 && now - stallFix > 15000) { stallFix = now; stallSince = now; engine.control("seek", "time", time); } }
+        else { stallAt = time; stallSince = now; }
+        return false;
+    }
     void adoptRadio(JSONObject s) {
         Track t = new Track(); t.src = "yt"; t.videoId = s.optString("videoId"); t.title = s.optString("title"); t.artist = s.optString("artist"); t.art = s.optString("art");
         list.add(t); i = list.size() - 1; cur = t;
         if (view != null) view.onTrack();
     }
-    @Override public void onEnded(String videoId) { if (cur != null && "yt".equals(cur.src) && videoId.equals(cur.videoId)) next(true); }
+    @Override public void onEnded(String videoId) { if (cur != null && "yt".equals(cur.src) && videoId.equals(cur.videoId) && !videoId.equals(endedFor)) { endedFor = videoId; next(true); } }
     @Override public void onReady(JSONObject account) { if (view != null) view.onReady(account); }
     @Override public void onSc(JSONObject ev) {
         if (cur == null || !"sc".equals(cur.src)) return;
         String e = ev.optString("ev");
-        if ("play".equals(e)) { playing = true; changed(); }
-        else if ("pause".equals(e)) { playing = false; changed(); }
-        else if ("progress".equals(e)) { time = ev.optDouble("pos", time); scTick = System.currentTimeMillis(); if (!playing) { playing = true; changed(); } }
+        if ("play".equals(e)) { playing = true; loading = false; changed(); }
+        else if ("pause".equals(e)) { if (!loading) { playing = false; changed(); } }
+        else if ("progress".equals(e)) { loading = false; time = ev.optDouble("pos", time); scTick = System.currentTimeMillis(); if (!playing) { playing = true; changed(); } }
         else if ("sound".equals(e)) { double d = ev.optDouble("dur", 0); if (d > 0) dur = d; String a = ev.optString("art", ""); if (cur.art.isEmpty() && !a.isEmpty()) { cur.art = a.replace("-large.", "-t500x500."); if (view != null) view.onTrack(); } }
         else if ("finish".equals(e)) next(true);
         else if ("error".equals(e)) Ui.main.postDelayed(() -> next(true), 500);
