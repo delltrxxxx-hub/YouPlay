@@ -188,7 +188,8 @@
   // ── playback ──
   const video = () => $('video');
   const bar = () => $('ytmusic-player-bar');
-  const click = (sel) => { const b = bar() && bar().querySelector(sel); if (b) (b.querySelector('button') || b).click(); return !!b; };
+  // the player bar is missing in some layouts of the page (the controls are then in the player page): look there too
+  const click = (sel) => { const b = (bar() && bar().querySelector(sel)) || $('ytmusic-player-controls ' + sel) || $(sel); if (b) (b.querySelector('button') || b).click(); return !!b; };
   // expectEnd survives a reload of the page (in the background the page can be reloaded by the system)
   let curId = '', endSent = '', expectEnd = (() => { try { return sessionStorage.getItem('__ypExpectEnd') === '1'; } catch (e) { return false; } })();
   let playSeq = 0;
@@ -236,7 +237,7 @@
     const st = {
       t: 'state', videoId: id, playing: !v.paused, time: v.currentTime, dur: isFinite(v.duration) ? v.duration : 0, volume: v.volume,
       artistHref: barOk ? artistLink(b) : '',
-      title: vt || (md ? md.title : bt), artist: md ? md.artist : ((vd && vd.author) || '').replace(/\s*-\s*Topic$/i, ''), album: md ? md.album : '', art: art ? big(art) : '',
+      title: vt || (md ? md.title : bt), artist: md ? md.artist : ((vd && vd.author) || '').replace(/\s*-\s*Topic$/i, ''), album: md ? md.album : '', art: art ? big(art) : (id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : ''),   // no media info / player bar: the video's own picture
       liked: pressed(['Нравится', 'Like']), disliked: pressed(['Не нравится', 'Dislike']), ad: !!$('#movie_player.ad-showing'),
     };
     // stop at the end when the app plays the next track itself
