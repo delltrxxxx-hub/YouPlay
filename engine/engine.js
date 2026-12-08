@@ -189,15 +189,20 @@
   const video = () => $('video');
   const bar = () => $('ytmusic-player-bar');
   const click = (sel) => { const b = bar() && bar().querySelector(sel); if (b) (b.querySelector('button') || b).click(); return !!b; };
-  let curId = '', expectEnd = false, endSent = '';
+  // expectEnd survives a reload of the page (in the background the page can be reloaded by the system)
+  let curId = '', endSent = '', expectEnd = (() => { try { return sessionStorage.getItem('__ypExpectEnd') === '1'; } catch (e) { return false; } })();
+  let playSeq = 0;
   function play(videoId, listId) {
-    curId = videoId; endSent = '';
+    curId = videoId; endSent = ''; const my = ++playSeq;
     nav({ watchEndpoint: listId ? { videoId, playlistId: listId } : { videoId } });
+    // make sure the page really switched: try once more, then load the track's page outright
+    setTimeout(() => { if (my === playSeq && nowId() !== videoId) nav({ watchEndpoint: { videoId } }); }, 5000);
+    setTimeout(() => { if (my === playSeq && nowId() !== videoId && !$('#movie_player.ad-showing')) location.assign('https://music.youtube.com/watch?v=' + encodeURIComponent(videoId)); }, 12000);
   }
   function control(c) {
     const v = video();
     if (c.op === 'toggle') { if (v && v.paused) v.play(); else if (v) v.pause(); }
-    else if (c.op === 'play') v && v.play();
+    else if (c.op === 'play') { if (c.videoId && nowId() !== c.videoId) play(c.videoId); else if (v) v.play(); }   // never wake up a different (old) video
     else if (c.op === 'pause') v && v.pause();
     else if (c.op === 'seek' && v) v.currentTime = Math.max(0, +c.time || 0);
     else if (c.op === 'volume' && v) { v.volume = Math.min(1, Math.max(0, +c.value)); }
@@ -208,7 +213,7 @@
       const b = $$('ytmusic-player-bar ytmusic-like-button-renderer button').find((x) => lbl.includes(x.getAttribute('aria-label')));
       if (b) b.click();
     }
-    else if (c.op === 'expectEnd') expectEnd = !!c.value;   // the app has its own next track: stop at the end instead of YouTube's autoplay
+    else if (c.op === 'expectEnd') { expectEnd = !!c.value; try { sessionStorage.setItem('__ypExpectEnd', expectEnd ? '1' : '0'); } catch (e) {} }   // the app has its own next track: stop at the end instead of YouTube's autoplay
   }
   function pressed(lbl) { const b = $$('ytmusic-player-bar ytmusic-like-button-renderer button').find((x) => lbl.includes(x.getAttribute('aria-label'))); return !!b && b.getAttribute('aria-pressed') === 'true'; }
   function queue() {
@@ -220,22 +225,27 @@
   let lastState = '';
   setInterval(() => {
     const v = video(); if (!v) return;
-    let id = ''; try { const p = $('#movie_player'); id = (p && p.getVideoData && p.getVideoData().video_id) || ''; } catch (e) {}
-    const md = navigator.mediaSession && navigator.mediaSession.metadata;
-    const b = bar();
-    const art = md && md.artwork && md.artwork.length ? md.artwork[md.artwork.length - 1].src : (b && b.querySelector('img.image') ? b.querySelector('img.image').src : '');
+    let id = '', vd = null; try { const p = $('#movie_player'); vd = p && p.getVideoData ? p.getVideoData() : null; id = (vd && vd.video_id) || ''; } catch (e) {}
+    // title, artist and cover must belong to exactly this video: the page's media info and player bar change a moment
+    // after the video, so they are used only when their title matches the video's own title
+    const md0 = navigator.mediaSession && navigator.mediaSession.metadata;
+    const vt = (vd && vd.title) || '', same = (x) => !vt || (x || '').trim().toLowerCase() === vt.trim().toLowerCase();
+    const md = md0 && same(md0.title) ? md0 : null;
+    const b = bar(), bt = text(b && b.querySelector('.title')), barOk = same(bt);
+    const art = md && md.artwork && md.artwork.length ? md.artwork[md.artwork.length - 1].src : (barOk && b && b.querySelector('img.image') ? b.querySelector('img.image').src : '');
     const st = {
       t: 'state', videoId: id, playing: !v.paused, time: v.currentTime, dur: isFinite(v.duration) ? v.duration : 0, volume: v.volume,
-      artistHref: artistLink(b),
-      title: md ? md.title : text(b && b.querySelector('.title')), artist: md ? md.artist : '', album: md ? md.album : '', art: big(art),
+      artistHref: barOk ? artistLink(b) : '',
+      title: vt || (md ? md.title : bt), artist: md ? md.artist : ((vd && vd.author) || '').replace(/\s*-\s*Topic$/i, ''), album: md ? md.album : '', art: art ? big(art) : '',
       liked: pressed(['Нравится', 'Like']), disliked: pressed(['Не нравится', 'Dislike']), ad: !!$('#movie_player.ad-showing'),
     };
     // stop at the end when the app plays the next track itself
-    if (expectEnd && st.dur && st.dur - st.time < 0.6 && st.time > 1 && endSent !== id) { endSent = id; v.pause(); send({ t: 'ended', videoId: id }); }
+    // (a finished video that is started again is stopped again too, so YouTube Music's own autoplay never takes over)
+    if (expectEnd && st.dur && st.dur - st.time < 0.6 && st.time > 1) { if (!v.paused) v.pause(); if (endSent !== id) { endSent = id; send({ t: 'ended', videoId: id }); } }
     // exact end of a track: the video's own events (the 250 ms loop can miss the last moment)
     if (!v.__ypEnd) {
       v.__ypEnd = true;
-      const atEnd = () => { const vid2 = nowId(); if (!expectEnd || !isFinite(v.duration) || v.currentTime < 1 || endSent === vid2) return; if (v.duration - v.currentTime < 0.6 || v.ended) { endSent = vid2; v.pause(); send({ t: 'ended', videoId: vid2 }); } };
+      const atEnd = () => { const vid2 = nowId(); if (!expectEnd || !isFinite(v.duration) || v.currentTime < 1) return; if (v.duration - v.currentTime < 0.6 || v.ended) { if (!v.paused) v.pause(); if (endSent !== vid2) { endSent = vid2; send({ t: 'ended', videoId: vid2 }); } } };
       v.addEventListener('timeupdate', atEnd); v.addEventListener('ended', atEnd);
     }
     const key = JSON.stringify({ ...st, time: Math.round(st.time * 4) });

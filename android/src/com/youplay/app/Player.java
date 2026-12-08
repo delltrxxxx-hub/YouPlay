@@ -35,7 +35,7 @@ final class Player implements Engine.Listener {
         if (!loading || cur == null) return;
         kicks++;
         if (kicks > 5) { loading = false; playing = false; changed(); return; }   // ~40 s: give up, show it paused
-        if ("yt".equals(cur.src)) { if (kicks == 2 || kicks == 4) engine.eng("play", null, "videoId", cur.videoId); else engine.control("play"); }
+        if ("yt".equals(cur.src)) { if (kicks == 2 || kicks == 4) engine.eng("play", null, "videoId", cur.videoId); else engine.control("play", "videoId", cur.videoId); }
         else if ("sc".equals(cur.src)) { if (kicks == 3) engine.scLoad(cur.url); else engine.scCmd("play"); }
         Ui.main.postDelayed(this, 7000);
     } };
@@ -100,7 +100,7 @@ final class Player implements Engine.Listener {
     }
     void resume() {
         if (cur == null) return;
-        if ("yt".equals(cur.src)) engine.control("play"); else if ("sc".equals(cur.src)) engine.scCmd("play"); else if (mp != null) mp.start();
+        if ("yt".equals(cur.src)) engine.control("play", "videoId", cur.videoId); else if ("sc".equals(cur.src)) engine.scCmd("play"); else if (mp != null) mp.start();
         playing = true; changed();
     }
     void seek(double t) {
@@ -121,26 +121,34 @@ final class Player implements Engine.Listener {
     // ── engine events ──
     @Override public void onState(JSONObject s) {
         String vid = s.optString("videoId");
-        if (cur == null) { if (radio && !vid.isEmpty() && s.optBoolean("playing")) adoptRadio(s); else return; }
-        if (!"yt".equals(cur.src)) { if (s.optBoolean("playing") && System.currentTimeMillis() - ytHush > 1000) { ytHush = System.currentTimeMillis(); engine.control("pause"); } return; }
-        if (radio && !vid.isEmpty() && !vid.equals(cur.videoId) && !s.optString("title").isEmpty()) adoptRadio(s);
+        boolean sPlaying = s.optBoolean("playing"), reallyPlaying = sPlaying && s.optDouble("time", 0) > 0.5;
+        if (cur == null) { if (radio && !vid.isEmpty() && reallyPlaying) adoptRadio(s); else return; }
+        if (!"yt".equals(cur.src)) { if (sPlaying && System.currentTimeMillis() - ytHush > 1000) { ytHush = System.currentTimeMillis(); engine.control("pause"); } return; }
         if (!vid.isEmpty() && !vid.equals(cur.videoId)) {
-            // YouTube Music moved on by itself (autoplay / repeat): follow what really plays
+            // Another video is reported. While our track is still loading this is the previous one (stopped at its end)
+            // or a half-switched page: never follow it, or the screen shows one track while another plays.
+            if (loading || !reallyPlaying) return;
             if (!radio && System.currentTimeMillis() - lastPlay < 6000) return;
+            // YouTube Music really moved on by itself (autoplay / repeat): follow what plays
             int k = -1; for (int j = 0; j < list.size(); j++) if ("yt".equals(list.get(j).src) && vid.equals(list.get(j).videoId)) { k = j; break; }
-            if (k >= 0) { i = k; cur = list.get(k); if (view != null) view.onTrack(); }
+            if (k >= 0) { i = k; cur = list.get(k); endedFor = ""; if (view != null) view.onTrack(); }
             else if (!radio && i + 1 < list.size()) { playAt(i + 1); return; }
             else if (!s.optString("title").isEmpty()) adoptRadio(s);
             else return;
         }
-        playing = s.optBoolean("playing");
-        if (playing && s.optDouble("time", 0) > 0) loading = false; else if (loading) playing = true;
+        playing = sPlaying;
+        if (reallyPlaying) loading = false; else if (loading) playing = true;
         time = s.optDouble("time", 0); double d = s.optDouble("dur", 0); if (d > 0) dur = d;
         if (watchdog()) return;
         boolean filled = false;
-        if (cur.art.isEmpty() && !s.optString("art", "").isEmpty()) { cur.art = s.optString("art", ""); filled = true; }
+        // the page reports title, artist and cover of exactly this video: fill what is missing, and fix a track
+        // taken over from YouTube Music's own queue if it was named before the page caught up
+        String st = s.optString("title", ""), sa = s.optString("artist", ""), art = s.optString("art", "");
+        if (cur.adopted && !st.isEmpty() && !st.equals(cur.title)) { cur.title = st; cur.artist = sa; if (!art.isEmpty()) cur.art = art; filled = true; }
+        if (cur.adopted && !art.isEmpty() && !art.equals(cur.art)) { cur.art = art; filled = true; }
+        if (cur.art.isEmpty() && !art.isEmpty()) { cur.art = art; filled = true; }
         if (cur.album.isEmpty()) cur.album = s.optString("album", "");
-        if (cur.title.isEmpty() && !s.optString("title", "").isEmpty()) { cur.title = s.optString("title", ""); if (cur.artist.isEmpty()) cur.artist = s.optString("artist", ""); filled = true; }
+        if (cur.title.isEmpty() && !st.isEmpty()) { cur.title = st; if (cur.artist.isEmpty()) cur.artist = sa; filled = true; }
         boolean likeChanged = cur.liked != s.optBoolean("liked") || cur.disliked != s.optBoolean("disliked");
         cur.liked = s.optBoolean("liked"); cur.disliked = s.optBoolean("disliked");
         if ((likeChanged || filled) && view != null) view.onTrack(); else changed();
@@ -150,15 +158,15 @@ final class Player implements Engine.Listener {
         long now = System.currentTimeMillis();
         if (playing && time < 3) endedFor = "";   // started again (repeat one)
         // the track has reached its end and stopped, but the "ended" message never came
-        if (!radio && !playing && dur > 5 && time >= dur - 1.2 && now - lastPlay > 5000 && !cur.videoId.equals(endedFor)) { endedFor = cur.videoId; next(true); return true; }
+        if (!radio && !loading && !playing && dur > 5 && time >= dur - 1.2 && now - lastPlay > 5000 && !cur.videoId.equals(endedFor)) { endedFor = cur.videoId; next(true); return true; }
         // "playing" but the position has not moved for 10 s: ask the page to load from the same spot again
         if (playing && Math.abs(time - stallAt) < 0.05) { if (stallSince > 0 && now - stallSince > 10000 && now - stallFix > 15000) { stallFix = now; stallSince = now; engine.control("seek", "time", time); } }
         else { stallAt = time; stallSince = now; }
         return false;
     }
     void adoptRadio(JSONObject s) {
-        Track t = new Track(); t.src = "yt"; t.videoId = s.optString("videoId"); t.title = s.optString("title"); t.artist = s.optString("artist"); t.art = s.optString("art");
-        list.add(t); i = list.size() - 1; cur = t;
+        Track t = new Track(); t.src = "yt"; t.videoId = s.optString("videoId"); t.title = s.optString("title"); t.artist = s.optString("artist"); t.art = s.optString("art"); t.adopted = true;
+        list.add(t); i = list.size() - 1; cur = t; endedFor = "";
         if (view != null) view.onTrack();
     }
     @Override public void onEnded(String videoId) { if (cur != null && "yt".equals(cur.src) && videoId.equals(cur.videoId) && !videoId.equals(endedFor)) { endedFor = videoId; next(true); } }

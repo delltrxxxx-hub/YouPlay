@@ -11,6 +11,7 @@ final class Track {
     String src = "yt", kind = "song", videoId, url, id, title = "", artist = "", art = "", durText = "", browse, likedAt, album = "";
     double duration;
     boolean liked, disliked, round;
+    boolean adopted;   // taken over from YouTube Music's own queue: name and cover follow what the page reports
 
     String key() { return "sc".equals(src) ? "sc:" + url : "local".equals(src) ? "local:" + id : "yt:" + videoId; }
     boolean playable() { return ("yt".equals(src) && videoId != null && !videoId.isEmpty()) || ("sc".equals(src) && url != null) || ("local".equals(src) && id != null); }
