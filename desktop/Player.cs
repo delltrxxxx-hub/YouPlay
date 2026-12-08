@@ -115,14 +115,26 @@ namespace YouPlay
             // the page reports title, artist and cover of exactly this video: a track taken over from YouTube Music's
             // own queue follows it, in case it was named before the page caught up
             string st = J.S(s, "title"), sa = Track.CleanArtist(J.S(s, "artist")), art = J.S(s, "art");
-            if (Cur.Adopted && st.Length > 0 && st != Cur.Title) { Cur.Title = st; Cur.Artist = sa; if (art.Length > 0) Cur.Art = art; filled = true; }
-            if (Cur.Adopted && art.Length > 0 && art != Cur.Art) { Cur.Art = art; filled = true; }
+            bool fallbackArt = art.Contains("i.ytimg.com/vi/");   // the video's own picture: used only when there is nothing better
+            // a track whose saved name belongs to another video (saved by older versions when tracks got mixed up):
+            // the page knows the real title of the video that plays, so the track takes it over
+            if (!Cur.Adopted && really && st.Length > 0 && Cur.Title.Length > 0 && !SameTitle(st, Cur.Title)) { Cur.Adopted = true; Cur.Title = ""; Cur.Art = ""; }
+            if (Cur.Adopted && st.Length > 0 && st != Cur.Title) { Cur.Title = st; Cur.Artist = sa; if (art.Length > 0 && (!fallbackArt || Cur.Art.Length == 0)) Cur.Art = art; filled = true; }
+            if (Cur.Adopted && art.Length > 0 && art != Cur.Art && (!fallbackArt || Cur.Art.Length == 0)) { Cur.Art = art; filled = true; }
             if (Cur.Art.Length == 0 && art.Length > 0) { Cur.Art = art; filled = true; }
             if (Cur.Title.Length == 0 && J.S(s, "title").Length > 0) { Cur.Title = J.S(s, "title"); if (Cur.Artist.Length == 0) Cur.Artist = Track.CleanArtist(J.S(s, "artist")); filled = true; }
             if (Cur.ArtistHref == null && J.S(s, "artistHref").Length > 0) Cur.ArtistHref = J.S(s, "artistHref");
             bool likeChanged = Cur.Liked != J.B(s, "liked") || Cur.Disliked != J.B(s, "disliked");
             Cur.Liked = J.B(s, "liked"); Cur.Disliked = J.B(s, "disliked");
             if ((likeChanged || filled) && TrackChanged != null) TrackChanged(); else Changed();
+        }
+        /// <summary>The same song name, ignoring case, punctuation and extras like "(Official Video)".</summary>
+        public static bool SameTitle(string a, string b)
+        {
+            Func<string, string> n = x => System.Text.RegularExpressions.Regex.Replace((x ?? "").ToLowerInvariant(), @"[^\p{L}\p{N}]", "");
+            string x1 = n(a), y1 = n(b);
+            if (x1.Length == 0 || y1.Length == 0) return true;
+            return x1.Contains(y1) || y1.Contains(x1);
         }
         void Adopt(Dictionary<string, object> s)
         {
