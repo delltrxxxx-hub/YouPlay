@@ -139,6 +139,7 @@ namespace YouPlay
     {
         public string Src = "yt", Kind = "song", VideoId, Url, Id, Title = "", Artist = "", Art = "", DurText = "", Browse, LikedAt, ArtistHref;
         public double Duration; public bool Liked, Disliked, Round;
+        public bool Adopted;   // taken over from YouTube Music's own queue: name and cover follow what the page reports
         public string Key { get { return Src == "sc" ? "sc:" + Url : Src == "local" ? "local:" + Id : "yt:" + VideoId; } }
         public bool Playable { get { return (Src == "yt" && !string.IsNullOrEmpty(VideoId)) || (Src == "sc" && !string.IsNullOrEmpty(Url)) || (Src == "local" && !string.IsNullOrEmpty(Id)); } }
         static readonly Regex KindRe = new Regex(@"^\s*(композиция|песня|трек|song|track|видео|video|клип|сингл|single|ep|альбом|album|плейлист|playlist)\s*[•·]\s*", RegexOptions.IgnoreCase);
