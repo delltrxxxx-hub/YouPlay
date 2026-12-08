@@ -431,7 +431,18 @@ window.stopClip=function(){if(pl&&pl.stopVideo)pl.stopVideo();};
         }
 
         // ═════════ player events ═════════
-        string lastArt = "", lastKey = "";
+        string lastArt = "", lastKey = "", lastTitle = "";
+        /// <summary>Puts the corrected name and cover into every saved copy of the track (recent, own likes, playlists).</summary>
+        void FixStored(Track t)
+        {
+            Func<Dictionary<string, object>, bool> mine = x => Track.From(x, "yt").Key == t.Key;
+            Action<Dictionary<string, object>> fix = x => { x["title"] = t.Title; x["artist"] = t.Artist; x["art"] = t.Art; };
+            foreach (var k in new[] { "recent", "myLikes" }) { var l = Store.List(k); bool any = false; foreach (var x in l) if (mine(x)) { fix(x); any = true; } if (any) Store.SetList(k, l); }
+            var pls = Store.List("playlists"); bool pany = false;
+            foreach (var p in pls) { var items = J.A(p, "items"); bool any = false; foreach (var x in items) if (mine(x)) { fix(x); any = true; } if (any) { p["items"] = items.ToArray(); pany = true; } }
+            if (pany) { Store.SetList("playlists", pls); roots.Remove("lib"); }
+            roots.Remove("home");
+        }
         void OnTrack()
         {
             var t = P.Cur; if (t == null) return;
@@ -445,6 +456,14 @@ window.stopClip=function(){if(pl&&pl.stopVideo)pl.stopVideo();};
                 SetBackdrop(t.Art);
             }
             if (t.Key == lastKey && lyTitle.Length == 0 && t.Title.Length > 0) LoadLyrics(t);   // opened from a link: the title came later
+            else if (t.Key == lastKey && t.Title.Length > 0 && t.Title != lastTitle)
+            {
+                // the track turned out to be another song than its saved name said: fix what was saved, lyrics, clip
+                FixStored(t); LoadLyrics(t); UnflipCover(); StopClip(); clipFor = null; lastClipId = null;
+                if (npOpen) Dispatcher.BeginInvoke((Action)(async () => { await Task.Delay(1500); CheckClip(); }));
+                PaintUpNext();
+            }
+            lastTitle = t.Title;
             if (t.Key != lastKey)
             {
                 lastKey = t.Key;

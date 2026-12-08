@@ -144,8 +144,12 @@ final class Player implements Engine.Listener {
         // the page reports title, artist and cover of exactly this video: fill what is missing, and fix a track
         // taken over from YouTube Music's own queue if it was named before the page caught up
         String st = s.optString("title", ""), sa = s.optString("artist", ""), art = s.optString("art", "");
-        if (cur.adopted && !st.isEmpty() && !st.equals(cur.title)) { cur.title = st; cur.artist = sa; if (!art.isEmpty()) cur.art = art; filled = true; }
-        if (cur.adopted && !art.isEmpty() && !art.equals(cur.art)) { cur.art = art; filled = true; }
+        boolean fallbackArt = art.contains("i.ytimg.com/vi/");   // the video's own picture: used only when there is nothing better
+        // a track whose saved name belongs to another video (saved by older versions when tracks got mixed up):
+        // the page knows the real title of the video that plays, so the track takes it over
+        if (!cur.adopted && reallyPlaying && !st.isEmpty() && !cur.title.isEmpty() && !sameTitle(st, cur.title)) { cur.adopted = true; cur.title = ""; cur.art = ""; }
+        if (cur.adopted && !st.isEmpty() && !st.equals(cur.title)) { cur.title = st; cur.artist = sa; if (!art.isEmpty() && (!fallbackArt || cur.art.isEmpty())) cur.art = art; filled = true; }
+        if (cur.adopted && !art.isEmpty() && !art.equals(cur.art) && (!fallbackArt || cur.art.isEmpty())) { cur.art = art; filled = true; }
         if (cur.art.isEmpty() && !art.isEmpty()) { cur.art = art; filled = true; }
         if (cur.album.isEmpty()) cur.album = s.optString("album", "");
         if (cur.title.isEmpty() && !st.isEmpty()) { cur.title = st; if (cur.artist.isEmpty()) cur.artist = sa; filled = true; }
@@ -163,6 +167,12 @@ final class Player implements Engine.Listener {
         if (playing && Math.abs(time - stallAt) < 0.05) { if (stallSince > 0 && now - stallSince > 10000 && now - stallFix > 15000) { stallFix = now; stallSince = now; engine.control("seek", "time", time); } }
         else { stallAt = time; stallSince = now; }
         return false;
+    }
+    /** The same song name, ignoring case, punctuation and extras like "(Official Video)". */
+    static boolean sameTitle(String a, String b) {
+        String x = (a == null ? "" : a).toLowerCase().replaceAll("[^\\p{L}\\p{N}]", ""), y = (b == null ? "" : b).toLowerCase().replaceAll("[^\\p{L}\\p{N}]", "");
+        if (x.isEmpty() || y.isEmpty()) return true;
+        return x.contains(y) || y.contains(x);
     }
     void adoptRadio(JSONObject s) {
         Track t = new Track(); t.src = "yt"; t.videoId = s.optString("videoId"); t.title = s.optString("title"); t.artist = s.optString("artist"); t.art = s.optString("art"); t.adopted = true;

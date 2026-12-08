@@ -1743,6 +1743,23 @@ public class MainActivity extends Activity implements Player.View {
 
     // ═════════ Player.View ═════════
     String lastArt = "", lastMedia = "", lastKey = "", lyFor = "";
+    String lastTitle = "";
+    /** Puts the corrected name and cover into every saved copy of the track (recent, own likes, playlists). */
+    void fixStored(Track t) {
+        try {
+            for (String k : new String[]{"recent", "myLikes"}) {
+                JSONArray a = jarr(k); boolean any = false;
+                for (int j = 0; j < a.length(); j++) { JSONObject x = a.optJSONObject(j); if (x != null && Track.from(x, "yt").key().equals(t.key())) { x.put("title", t.title); x.put("artist", t.artist); x.put("art", t.art); any = true; } }
+                if (any) prefs.edit().putString(k, a.toString()).apply();
+            }
+            JSONArray pl = jarr("playlists"); boolean pany = false;
+            for (int j = 0; j < pl.length(); j++) {
+                JSONArray items = pl.optJSONObject(j) == null ? null : pl.optJSONObject(j).optJSONArray("items");
+                for (int q = 0; items != null && q < items.length(); q++) { JSONObject x = items.optJSONObject(q); if (x != null && Track.from(x, "yt").key().equals(t.key())) { x.put("title", t.title); x.put("artist", t.artist); x.put("art", t.art); pany = true; } }
+            }
+            if (pany) prefs.edit().putString("playlists", pl.toString()).apply();
+        } catch (Exception ignored) {}
+    }
     @Override public void onTrack() {
         Track t = P.cur; if (t == null) return;
         miniWrap.setVisibility(View.VISIBLE);
@@ -1753,6 +1770,8 @@ public class MainActivity extends Activity implements Player.View {
             Ui.load(npArt, t.art, Ui.dp(400), b -> { dom = Ui.dominant(b, 0xFF404040); paintColors(); });
             if (Ui.BLUR_NP) Ui.load(npBg, t.art, Ui.dp(160));
         }
+        if (t.key().equals(lastKey) && !t.title.isEmpty() && !t.title.equals(lastTitle) && !lastTitle.isEmpty()) fixStored(t);   // the track turned out to be another song than its saved name said
+        lastTitle = t.title;
         if (!t.key().equals(lastKey)) {
             lastKey = t.key(); backFor = ""; if (flipped && !flipping) unflipNow();
             if (!t.title.isEmpty()) {
